@@ -13,6 +13,7 @@ import 'package:provider/provider.dart';
 
 import '../../common.dart';
 import '../ipad_theme.dart';
+import '../widgets/vela_settings_view.dart';
 import 'settings_page.dart';
 
 enum _IpadNavTab {
@@ -33,6 +34,7 @@ class IpadMacShell extends StatefulWidget {
 class _IpadMacShellState extends State<IpadMacShell> {
   _IpadNavTab _currentNav = _IpadNavTab.connection;
   int _connectionSubTab = 0; // 0: 最近会话, 1: 已保存的设备
+  bool _showAdvancedSettings = false;
 
   final IDTextEditingController _idController = IDTextEditingController();
   final TextEditingController _passwordController = TextEditingController();
@@ -83,7 +85,7 @@ class _IpadMacShellState extends State<IpadMacShell> {
   void _onConnect() {
     final id = _idController.id.trim();
     if (id.isEmpty) {
-      showToast('请输入远程设备 ID');
+      showToast('请输入远程设备 ID 或 IP');
       return;
     }
     final pwd = _useAccessPassword && _passwordController.text.isNotEmpty
@@ -101,16 +103,17 @@ class _IpadMacShellState extends State<IpadMacShell> {
   @override
   Widget build(BuildContext context) {
     Provider.of<FfiModel>(context);
+    final p = VelaPalette.of(context);
     return Scaffold(
-      backgroundColor: IpadMacColors.bgMain,
+      backgroundColor: p.bgMain,
       body: SafeArea(
         child: Row(
           children: [
-            _buildSidebar(),
+            _buildSidebar(p),
             Expanded(
               child: Container(
-                color: IpadMacColors.bgMain,
-                child: _buildMainContent(),
+                color: p.bgMain,
+                child: _buildMainContent(p),
               ),
             ),
           ],
@@ -119,97 +122,87 @@ class _IpadMacShellState extends State<IpadMacShell> {
     );
   }
 
-  Widget _buildSidebar() {
+  Widget _buildSidebar(VelaPalette p) {
     return SizedBox(
       width: 232,
       child: FrostedGlassContainer(
-        color: IpadMacColors.sidebarGlass,
+        color: p.sidebarGlass,
         blurSigma: 26,
-        border: const Border(
-          right: BorderSide(color: IpadMacColors.borderHairline, width: 1),
+        border: Border(
+          right: BorderSide(color: p.borderHairline, width: 1),
         ),
         padding: const EdgeInsets.fromLTRB(14, 24, 14, 16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Brand header (clean iPadOS style, no fake macOS traffic lights)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
               child: Row(
                 children: [
-                  Container(
-                    width: 38,
-                    height: 38,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(10),
-                      gradient: const LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [Color(0xFF33A1FF), Color(0xFF0A66FF)],
-                      ),
-                      boxShadow: const [
-                        BoxShadow(
-                          color: Color(0x440A84FF),
-                          blurRadius: 12,
-                          offset: Offset(0, 4),
+                  const VelaLogoMark(size: 38),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Vela',
+                          style: TextStyle(
+                            color: p.textPrimary,
+                            fontSize: 20,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.3,
+                          ),
+                        ),
+                        Text(
+                          '极速远控',
+                          style: TextStyle(
+                            color: p.textMuted,
+                            fontSize: 11,
+                          ),
                         ),
                       ],
-                    ),
-                    alignment: Alignment.center,
-                    child: const Icon(
-                      Icons.sync_rounded,
-                      color: Colors.white,
-                      size: 22,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  const Expanded(
-                    child: Text(
-                      'RustDesk',
-                      style: TextStyle(
-                        color: IpadMacColors.textPrimary,
-                        fontSize: 19,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.2,
-                      ),
                     ),
                   ),
                 ],
               ),
             ),
             const SizedBox(height: 24),
-            // Navigation menu
             _buildNavItem(
+              p: p,
               tab: _IpadNavTab.connection,
               icon: Icons.connected_tv_rounded,
               label: '连接',
             ),
             _buildNavItem(
+              p: p,
               tab: _IpadNavTab.myDevices,
               icon: Icons.devices_rounded,
               label: '我的设备',
             ),
             _buildNavItem(
+              p: p,
               tab: _IpadNavTab.favorites,
               icon: Icons.star_border_rounded,
               activeIcon: Icons.star_rounded,
               label: '收藏夹',
             ),
             _buildNavItem(
+              p: p,
               tab: _IpadNavTab.settings,
               icon: Icons.settings_outlined,
               activeIcon: Icons.settings_rounded,
               label: '设置',
             ),
             _buildNavItem(
+              p: p,
               tab: _IpadNavTab.about,
               icon: Icons.info_outline_rounded,
               activeIcon: Icons.info_rounded,
-              label: '关于',
+              label: '关于 Vela',
             ),
             const Spacer(),
-            // Local ID frosted card at bottom
-            _buildLocalIdCard(),
+            _buildLocalIdCard(p),
           ],
         ),
       ),
@@ -217,6 +210,7 @@ class _IpadMacShellState extends State<IpadMacShell> {
   }
 
   Widget _buildNavItem({
+    required VelaPalette p,
     required _IpadNavTab tab,
     required IconData icon,
     IconData? activeIcon,
@@ -230,7 +224,12 @@ class _IpadMacShellState extends State<IpadMacShell> {
         child: InkWell(
           borderRadius: BorderRadius.circular(10),
           onTap: () {
-            setState(() => _currentNav = tab);
+            setState(() {
+              _currentNav = tab;
+              if (tab != _IpadNavTab.settings) {
+                _showAdvancedSettings = false;
+              }
+            });
             if (tab == _IpadNavTab.myDevices) {
               gFFI.abModel.pullAb(force: null, quiet: true);
             }
@@ -239,30 +238,25 @@ class _IpadMacShellState extends State<IpadMacShell> {
             duration: const Duration(milliseconds: 160),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             decoration: BoxDecoration(
-              color: selected
-                  ? IpadMacColors.sidebarActivePill
-                  : Colors.transparent,
+              color: selected ? p.sidebarActivePill : Colors.transparent,
               borderRadius: BorderRadius.circular(10),
-              border: selected
-                  ? Border.all(color: IpadMacColors.borderHairline, width: 1)
-                  : Border.all(color: Colors.transparent, width: 1),
+              border: Border.all(
+                color: selected ? p.borderHairline : Colors.transparent,
+                width: 1,
+              ),
             ),
             child: Row(
               children: [
                 Icon(
                   selected ? (activeIcon ?? icon) : icon,
                   size: 19,
-                  color: selected
-                      ? IpadMacColors.accentBlue
-                      : IpadMacColors.textSecondary,
+                  color: selected ? p.accentBlue : p.textSecondary,
                 ),
                 const SizedBox(width: 11),
                 Text(
                   label,
                   style: TextStyle(
-                    color: selected
-                        ? IpadMacColors.textPrimary
-                        : IpadMacColors.textSecondary,
+                    color: selected ? p.textPrimary : p.textSecondary,
                     fontSize: 14,
                     fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                   ),
@@ -275,23 +269,23 @@ class _IpadMacShellState extends State<IpadMacShell> {
     );
   }
 
-  Widget _buildLocalIdCard() {
+  Widget _buildLocalIdCard(VelaPalette p) {
     final displayId = _myId.isEmpty ? '--- --- ---' : formatID(_myId);
     final isReady = _myId.isNotEmpty;
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: IpadMacColors.idCardBg,
+        color: p.idCardBg,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: IpadMacColors.borderHairline, width: 1),
+        border: Border.all(color: p.borderHairline, width: 1),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
+          Text(
             '本机 ID',
             style: TextStyle(
-              color: IpadMacColors.textSecondary,
+              color: p.textSecondary,
               fontSize: 12,
               fontWeight: FontWeight.w500,
             ),
@@ -304,8 +298,8 @@ class _IpadMacShellState extends State<IpadMacShell> {
                   displayId,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: IpadMacColors.textPrimary,
+                  style: TextStyle(
+                    color: p.textPrimary,
                     fontSize: 18,
                     fontWeight: FontWeight.w700,
                     letterSpacing: 0.6,
@@ -315,12 +309,12 @@ class _IpadMacShellState extends State<IpadMacShell> {
               InkWell(
                 borderRadius: BorderRadius.circular(8),
                 onTap: _copyMyId,
-                child: const Padding(
-                  padding: EdgeInsets.all(4),
+                child: Padding(
+                  padding: const EdgeInsets.all(4),
                   child: Icon(
                     Icons.copy_rounded,
                     size: 17,
-                    color: IpadMacColors.textSecondary,
+                    color: p.textSecondary,
                   ),
                 ),
               ),
@@ -334,18 +328,14 @@ class _IpadMacShellState extends State<IpadMacShell> {
                 height: 7,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: isReady
-                      ? IpadMacColors.onlineGreen
-                      : IpadMacColors.offlineGray,
+                  color: isReady ? p.onlineGreen : p.offlineGray,
                 ),
               ),
               const SizedBox(width: 6),
               Text(
                 isReady ? '就绪，可连接' : '正在初始化...',
                 style: TextStyle(
-                  color: isReady
-                      ? IpadMacColors.onlineGreen
-                      : IpadMacColors.textMuted,
+                  color: isReady ? p.onlineGreen : p.textMuted,
                   fontSize: 12,
                   fontWeight: FontWeight.w500,
                 ),
@@ -357,13 +347,14 @@ class _IpadMacShellState extends State<IpadMacShell> {
     );
   }
 
-  Widget _buildMainContent() {
+  Widget _buildMainContent(VelaPalette p) {
     switch (_currentNav) {
       case _IpadNavTab.connection:
-        return _buildConnectionWorkspace();
+        return _buildConnectionWorkspace(p);
       case _IpadNavTab.myDevices:
         final isAbLoggedIn = gFFI.userModel.isLogin && !bind.isDisableAb();
         return _buildSectionWrapper(
+          p: p,
           title: '我的设备',
           subtitle: isAbLoggedIn
               ? '已登录账户与地址簿设备'
@@ -372,81 +363,114 @@ class _IpadMacShellState extends State<IpadMacShell> {
         );
       case _IpadNavTab.favorites:
         return _buildSectionWrapper(
+          p: p,
           title: '收藏夹',
           subtitle: '常用远程设备快捷入口',
           child: FavoritePeersView(),
         );
       case _IpadNavTab.settings:
+        if (_showAdvancedSettings) {
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextButton.icon(
+                  onPressed: () =>
+                      setState(() => _showAdvancedSettings = false),
+                  icon: Icon(Icons.arrow_back_ios_new_rounded,
+                      size: 15, color: p.accentBlue),
+                  label: Text('返回 Vela 设置',
+                      style: TextStyle(
+                          color: p.accentBlue, fontWeight: FontWeight.w600)),
+                ),
+                const SizedBox(height: 6),
+                Expanded(child: SettingsPage()),
+              ],
+            ),
+          );
+        }
         return _buildSectionWrapper(
+          p: p,
           title: '设置',
-          subtitle: '网络、自建服务器与客户端偏好',
-          padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
-          child: SettingsPage(),
+          subtitle: '深浅外观、硬件加速与网络偏好',
+          child: VelaSettingsView(
+            onOpenAdvancedSettings: () =>
+                setState(() => _showAdvancedSettings = true),
+          ),
         );
       case _IpadNavTab.about:
-        return _buildAboutPage();
+        return _buildAboutPage(p);
     }
   }
 
-  Widget _buildConnectionWorkspace() {
+  Widget _buildConnectionWorkspace(VelaPalette p) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(28, 24, 28, 20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Top rounded search/ID connect bar
-          _buildConnectSearchBar(),
-          const SizedBox(height: 14),
-          // Compact optional access password toggle
-          _buildQuickOptionsRow(),
+          _buildConnectSearchBar(p),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Text(
+                '访问密码',
+                style: TextStyle(
+                  color: p.textSecondary,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Transform.scale(
+                scale: 0.8,
+                child: Switch.adaptive(
+                  value: _useAccessPassword,
+                  activeColor: p.accentBlue,
+                  onChanged: (v) => setState(() => _useAccessPassword = v),
+                ),
+              ),
+            ],
+          ),
           if (_useAccessPassword) ...[
-            const SizedBox(height: 10),
+            const SizedBox(height: 8),
             SizedBox(
               width: 340,
               child: TextField(
                 controller: _passwordController,
                 obscureText: true,
-                style: const TextStyle(
-                  color: IpadMacColors.textPrimary,
-                  fontSize: 14,
-                ),
+                style: TextStyle(color: p.textPrimary, fontSize: 14),
                 decoration: InputDecoration(
                   hintText: '输入访问密码（留空则连接时再输入）',
-                  hintStyle: const TextStyle(
-                    color: IpadMacColors.textMuted,
-                    fontSize: 13,
-                  ),
+                  hintStyle: TextStyle(color: p.textMuted, fontSize: 13),
                   filled: true,
-                  fillColor: IpadMacColors.inputBg,
+                  fillColor: p.inputBg,
                   contentPadding:
                       const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(10),
-                    borderSide:
-                        const BorderSide(color: IpadMacColors.borderHairline),
+                    borderSide: BorderSide(color: p.borderHairline),
                   ),
                   enabledBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(10),
-                    borderSide:
-                        const BorderSide(color: IpadMacColors.borderHairline),
+                    borderSide: BorderSide(color: p.borderHairline),
                   ),
                   focusedBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(10),
-                    borderSide:
-                        const BorderSide(color: IpadMacColors.accentBlue),
+                    borderSide: BorderSide(color: p.accentBlue),
                   ),
                 ),
                 onSubmitted: (_) => _onConnect(),
               ),
             ),
           ],
-          const SizedBox(height: 22),
-          // Sub-tabs: 最近会话 / 已保存的设备
+          const SizedBox(height: 20),
           Row(
             children: [
-              _buildSubTabButton('最近会话', 0),
+              _buildSubTabButton(p, '最近会话', 0),
               const SizedBox(width: 24),
-              _buildSubTabButton('已保存的设备', 1),
+              _buildSubTabButton(p, '已保存的设备', 1),
             ],
           ),
           const SizedBox(height: 16),
@@ -460,22 +484,18 @@ class _IpadMacShellState extends State<IpadMacShell> {
     );
   }
 
-  Widget _buildConnectSearchBar() {
+  Widget _buildConnectSearchBar(VelaPalette p) {
     return Container(
       height: 52,
       decoration: BoxDecoration(
-        color: IpadMacColors.inputBg,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: IpadMacColors.borderMedium, width: 1),
+        color: p.inputBg,
+        borderRadius: BorderRadius.circular(13),
+        border: Border.all(color: p.borderMedium, width: 1),
       ),
       padding: const EdgeInsets.only(left: 16, right: 6),
       child: Row(
         children: [
-          const Icon(
-            Icons.search_rounded,
-            color: IpadMacColors.textMuted,
-            size: 20,
-          ),
+          Icon(Icons.search_rounded, color: p.textMuted, size: 20),
           const SizedBox(width: 10),
           Expanded(
             child: TextField(
@@ -484,22 +504,23 @@ class _IpadMacShellState extends State<IpadMacShell> {
               autocorrect: false,
               enableSuggestions: false,
               keyboardType: TextInputType.visiblePassword,
-              style: const TextStyle(
-                color: IpadMacColors.textPrimary,
+              style: TextStyle(
+                color: p.textPrimary,
                 fontSize: 16,
                 fontWeight: FontWeight.w500,
                 letterSpacing: 0.4,
               ),
-              decoration: const InputDecoration(
-                hintText: '输入远程设备 ID 进行连接...',
+              decoration: InputDecoration(
+                hintText: '输入远程设备 ID 或 IP 进行连接...',
                 hintStyle: TextStyle(
-                  color: IpadMacColors.textMuted,
+                  color: p.textMuted,
                   fontSize: 15,
                   fontWeight: FontWeight.w400,
                 ),
                 border: InputBorder.none,
+                filled: false,
                 isDense: true,
-                contentPadding: EdgeInsets.symmetric(vertical: 12),
+                contentPadding: const EdgeInsets.symmetric(vertical: 12),
               ),
               onSubmitted: (_) => _onConnect(),
             ),
@@ -508,13 +529,13 @@ class _IpadMacShellState extends State<IpadMacShell> {
           Container(
             height: 38,
             decoration: BoxDecoration(
-              color: IpadMacColors.accentBlue,
+              color: p.accentBlue,
               borderRadius: BorderRadius.circular(9),
-              boxShadow: const [
+              boxShadow: [
                 BoxShadow(
-                  color: IpadMacColors.accentBlueGlow,
+                  color: p.accentBlueGlow,
                   blurRadius: 14,
-                  offset: Offset(0, 3),
+                  offset: const Offset(0, 3),
                 ),
               ],
             ),
@@ -537,11 +558,8 @@ class _IpadMacShellState extends State<IpadMacShell> {
                         ),
                       ),
                       SizedBox(width: 5),
-                      Icon(
-                        Icons.north_east_rounded,
-                        color: Colors.white,
-                        size: 16,
-                      ),
+                      Icon(Icons.north_east_rounded,
+                          color: Colors.white, size: 16),
                     ],
                   ),
                 ),
@@ -553,31 +571,7 @@ class _IpadMacShellState extends State<IpadMacShell> {
     );
   }
 
-  Widget _buildQuickOptionsRow() {
-    return Row(
-      children: [
-        const Text(
-          '访问密码',
-          style: TextStyle(
-            color: IpadMacColors.textSecondary,
-            fontSize: 13,
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-        const SizedBox(width: 6),
-        Transform.scale(
-          scale: 0.8,
-          child: Switch.adaptive(
-            value: _useAccessPassword,
-            activeColor: IpadMacColors.accentBlue,
-            onChanged: (v) => setState(() => _useAccessPassword = v),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildSubTabButton(String label, int index) {
+  Widget _buildSubTabButton(VelaPalette p, String label, int index) {
     final active = _connectionSubTab == index;
     return GestureDetector(
       onTap: () => setState(() => _connectionSubTab = index),
@@ -588,9 +582,7 @@ class _IpadMacShellState extends State<IpadMacShell> {
           Text(
             label,
             style: TextStyle(
-              color: active
-                  ? IpadMacColors.textPrimary
-                  : IpadMacColors.textMuted,
+              color: active ? p.textPrimary : p.textMuted,
               fontSize: 15,
               fontWeight: active ? FontWeight.w600 : FontWeight.w500,
             ),
@@ -601,7 +593,7 @@ class _IpadMacShellState extends State<IpadMacShell> {
             height: 2,
             width: active ? 28 : 0,
             decoration: BoxDecoration(
-              color: IpadMacColors.accentBlue,
+              color: p.accentBlue,
               borderRadius: BorderRadius.circular(2),
             ),
           ),
@@ -611,20 +603,20 @@ class _IpadMacShellState extends State<IpadMacShell> {
   }
 
   Widget _buildSectionWrapper({
+    required VelaPalette p,
     required String title,
     required String subtitle,
     required Widget child,
-    EdgeInsetsGeometry padding = const EdgeInsets.fromLTRB(28, 24, 28, 20),
   }) {
     return Padding(
-      padding: padding,
+      padding: const EdgeInsets.fromLTRB(28, 24, 28, 20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             title,
-            style: const TextStyle(
-              color: IpadMacColors.textPrimary,
+            style: TextStyle(
+              color: p.textPrimary,
               fontSize: 22,
               fontWeight: FontWeight.w700,
             ),
@@ -632,10 +624,7 @@ class _IpadMacShellState extends State<IpadMacShell> {
           const SizedBox(height: 4),
           Text(
             subtitle,
-            style: const TextStyle(
-              color: IpadMacColors.textSecondary,
-              fontSize: 13,
-            ),
+            style: TextStyle(color: p.textSecondary, fontSize: 13),
           ),
           const SizedBox(height: 18),
           Expanded(child: child),
@@ -644,60 +633,69 @@ class _IpadMacShellState extends State<IpadMacShell> {
     );
   }
 
-  Widget _buildAboutPage() {
+  Widget _buildAboutPage(VelaPalette p) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(28, 24, 28, 20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            '关于',
+          Text(
+            '关于 Vela',
             style: TextStyle(
-              color: IpadMacColors.textPrimary,
+              color: p.textPrimary,
               fontSize: 22,
               fontWeight: FontWeight.w700,
             ),
           ),
           const SizedBox(height: 20),
           Container(
-            constraints: const BoxConstraints(maxWidth: 520),
+            constraints: const BoxConstraints(maxWidth: 540),
             padding: const EdgeInsets.all(22),
             decoration: BoxDecoration(
-              color: IpadMacColors.cardBg,
+              color: p.cardBg,
               borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: IpadMacColors.borderHairline, width: 1),
+              border: Border.all(color: p.borderHairline, width: 1),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'RustDesk iPad 定制版',
-                  style: TextStyle(
-                    color: IpadMacColors.textPrimary,
-                    fontSize: 18,
-                    fontWeight: FontWeight.w700,
-                  ),
+                Row(
+                  children: [
+                    const VelaLogoMark(size: 42),
+                    const SizedBox(width: 14),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Vela for iPad',
+                          style: TextStyle(
+                            color: p.textPrimary,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '内核版本 $version${_buildDate.isNotEmpty ? '  ($_buildDate)' : ''}',
+                          style:
+                              TextStyle(color: p.textSecondary, fontSize: 12),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 16),
+                Divider(color: p.borderHairline, height: 1),
+                const SizedBox(height: 16),
                 Text(
-                  '版本：$version${_buildDate.isNotEmpty ? '  ($_buildDate)' : ''}',
-                  style: const TextStyle(
-                    color: IpadMacColors.textSecondary,
-                    fontSize: 13,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                const Divider(color: IpadMacColors.borderHairline, height: 1),
-                const SizedBox(height: 16),
-                const Text(
-                  '• 深空灰毛玻璃 iPadOS 横屏双栏界面\n'
+                  '• 深空灰 / 晨雾白双套毛玻璃主题，随时一键切换\n'
                   '• 内置连接自动匹配 iPad 屏幕比例，断开自动恢复原分辨率\n'
-                  '• 悬浮毛玻璃远控控制条，内置一键隐私屏与全屏无黑边显示\n'
-                  '• 完整保留 RustDesk 原生加密、自建服务器与底层远控协议',
+                  '• 悬浮毛玻璃圆球自动吸附屏幕左右边缘，展开居中展示完整控制条\n'
+                  '• 完整保留加密传输、硬件加速、自建服务器与局域网直连',
                   style: TextStyle(
-                    color: IpadMacColors.textSecondary,
+                    color: p.textSecondary,
                     fontSize: 13.5,
-                    height: 1.7,
+                    height: 1.75,
                   ),
                 ),
               ],

@@ -21,6 +21,7 @@ import '../../common/widgets/chat_page.dart';
 import '../../models/file_model.dart';
 import '../../models/platform_model.dart';
 import '../../models/server_model.dart';
+import '../../mobile/ipad_theme.dart';
 
 /// Set only by this window's own close control, and only once the user has confirmed. Any other
 /// way the window can go - a session logout closing every window, the window manager, a native
@@ -93,9 +94,10 @@ class _DesktopServerPageState extends State<DesktopServerPage>
       ],
       child: Consumer<ServerModel>(
         builder: (context, serverModel, child) {
+          final p = VelaPalette.of(context);
           final body = Scaffold(
             backgroundColor: isWindows
-                ? const Color(0xFF1C1C1E)
+                ? p.bgMain
                 : Theme.of(context).colorScheme.background,
             body: ConnectionManager(),
           );
@@ -457,12 +459,13 @@ class _CmHeaderState extends State<_CmHeader>
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    final p = VelaPalette.of(context);
     return Container(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(12.0),
-        color: isWindows ? const Color(0xFF282A2E) : null,
+        color: isWindows ? p.cardBg : null,
         border: isWindows
-            ? Border.all(color: const Color(0x1AFFFFFF), width: 1)
+            ? Border.all(color: p.borderHairline, width: 1)
             : null,
         gradient: isWindows
             ? null

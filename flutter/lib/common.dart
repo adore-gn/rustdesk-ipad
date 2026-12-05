@@ -374,18 +374,21 @@ class MyTheme {
     useMaterial3: false,
     brightness: Brightness.light,
     hoverColor: Color.fromARGB(255, 224, 224, 224),
-    scaffoldBackgroundColor: Colors.white,
+    scaffoldBackgroundColor:
+        (isIOS || isWindows) ? const Color(0xFFF6F7FB) : Colors.white,
     dialogBackgroundColor: Colors.white,
     appBarTheme: AppBarTheme(
       shadowColor: Colors.transparent,
+      backgroundColor: (isIOS || isWindows) ? const Color(0xFFF6F7FB) : null,
+      foregroundColor: (isIOS || isWindows) ? const Color(0xFF1C1C1E) : null,
     ),
     dialogTheme: DialogTheme(
       elevation: 15,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18.0),
+        borderRadius: BorderRadius.circular((isIOS || isWindows) ? 14.0 : 18.0),
         side: BorderSide(
           width: 1,
-          color: grayBg,
+          color: (isIOS || isWindows) ? const Color(0x140F172A) : grayBg,
         ),
       ),
     ),
@@ -407,7 +410,7 @@ class MyTheme {
         bodyMedium:
             TextStyle(fontSize: 14, color: Colors.black87, height: 1.25),
         labelLarge: TextStyle(fontSize: 16.0, color: MyTheme.accent80)),
-    cardColor: grayBg,
+    cardColor: (isIOS || isWindows) ? Colors.white : grayBg,
     hintColor: Color(0xFFAAAAAA),
     visualDensity: VisualDensity.adaptivePlatformDensity,
     tabBarTheme: const TabBarTheme(

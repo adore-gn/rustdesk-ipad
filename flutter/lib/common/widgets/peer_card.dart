@@ -65,6 +65,7 @@ class _PeerCardState extends State<_PeerCard>
 
   Widget _buildIpadMacCard(BuildContext context) {
     final peer = super.widget.peer;
+    final p = VelaPalette.of(context);
     final displayTitle = peer.alias.isNotEmpty
         ? peer.alias
         : (peer.hostname.isNotEmpty ? peer.hostname : formatID(peer.id));
@@ -74,9 +75,18 @@ class _PeerCardState extends State<_PeerCard>
     return gestureDetector(
       child: Container(
         decoration: BoxDecoration(
-          color: IpadMacColors.cardBg,
+          color: p.cardBg,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: IpadMacColors.borderHairline, width: 1),
+          border: Border.all(color: p.borderHairline, width: 1),
+          boxShadow: p.isDark
+              ? null
+              : const [
+                  BoxShadow(
+                    color: Color(0x0D0F172A),
+                    blurRadius: 10,
+                    offset: Offset(0, 3),
+                  ),
+                ],
         ),
         padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
         child: Column(
@@ -91,7 +101,7 @@ class _PeerCardState extends State<_PeerCard>
                   width: 36,
                   height: 36,
                   decoration: BoxDecoration(
-                    color: Colors.white.withOpacity(0.05),
+                    color: p.subtleChipBg,
                     borderRadius: BorderRadius.circular(9),
                   ),
                   alignment: Alignment.center,
@@ -105,9 +115,7 @@ class _PeerCardState extends State<_PeerCard>
                       height: 7,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: isOnline
-                            ? IpadMacColors.onlineGreen
-                            : IpadMacColors.offlineGray,
+                        color: isOnline ? p.onlineGreen : p.offlineGray,
                       ),
                     ),
                     const SizedBox(width: 5),
@@ -116,9 +124,7 @@ class _PeerCardState extends State<_PeerCard>
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w500,
-                        color: isOnline
-                            ? IpadMacColors.onlineGreen
-                            : IpadMacColors.textMuted,
+                        color: isOnline ? p.onlineGreen : p.textMuted,
                       ),
                     ),
                     const SizedBox(width: 2),
@@ -143,8 +149,8 @@ class _PeerCardState extends State<_PeerCard>
                         displayTitle,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: IpadMacColors.textPrimary,
+                        style: TextStyle(
+                          color: p.textPrimary,
                           fontSize: 14,
                           fontWeight: FontWeight.w600,
                         ),
@@ -154,8 +160,8 @@ class _PeerCardState extends State<_PeerCard>
                         formattedId,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: IpadMacColors.textSecondary,
+                        style: TextStyle(
+                          color: p.textSecondary,
                           fontSize: 12,
                           letterSpacing: 0.4,
                         ),
@@ -171,17 +177,17 @@ class _PeerCardState extends State<_PeerCard>
                     padding:
                         const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
                     decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.08),
+                      color: p.subtleChipBg,
                       borderRadius: BorderRadius.circular(14),
                       border: Border.all(
-                        color: IpadMacColors.borderHairline,
+                        color: p.borderHairline,
                         width: 1,
                       ),
                     ),
-                    child: const Text(
+                    child: Text(
                       '连接',
                       style: TextStyle(
-                        color: IpadMacColors.textPrimary,
+                        color: p.textPrimary,
                         fontSize: 12,
                         fontWeight: FontWeight.w500,
                       ),
