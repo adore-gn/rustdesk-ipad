@@ -438,10 +438,13 @@ class _WindowsMacShellState extends State<WindowsMacShell> {
       case _WinNavTab.connection:
         return _buildConnectionWorkspace();
       case _WinNavTab.myDevices:
+        final isAbLoggedIn = gFFI.userModel.isLogin && !bind.isDisableAb();
         return _buildSectionWrapper(
           title: '我的设备',
-          subtitle: '已登录账户与地址簿设备',
-          child: const AddressBook(),
+          subtitle: isAbLoggedIn
+              ? '已登录账户与地址簿设备'
+              : '局域网内自动发现的设备（点击卡片即可直连）',
+          child: isAbLoggedIn ? const AddressBook() : DiscoveredPeersView(),
         );
       case _WinNavTab.favorites:
         return _buildSectionWrapper(
