@@ -192,24 +192,18 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     if (gFFI.ffiModel.pi.isSet.value) {
       _initWaylandKeyboardGateIfNeeded();
     }
-    _autoFitResolutionWorker = ever(gFFI.ffiModel.pi.isSet, (bool isSet) {
-      if (isSet) {
-        _scheduleAutoFitIpadResolution();
-      }
-    });
   }
 
   void _scheduleAutoFitIpadResolution() {
     if (!isIOS || _autoFitApplied || !mounted) return;
-    _tryAutoFitIpadResolution();
-    if (!_autoFitApplied) {
-      _autoFitRetryTimer?.cancel();
-      _autoFitRetryTimer = Timer(const Duration(milliseconds: 500), () {
-        if (mounted && !_autoFitApplied) {
-          _tryAutoFitIpadResolution();
-        }
-      });
-    }
+    _autoFitRetryTimer?.cancel();
+    // Wait briefly after the first frame is rendered so DXGI capture is stable
+    // before switching remote resolution.
+    _autoFitRetryTimer = Timer(const Duration(milliseconds: 600), () {
+      if (mounted && !_autoFitApplied) {
+        _tryAutoFitIpadResolution();
+      }
+    });
   }
 
   Future<void> _tryAutoFitIpadResolution() async {
@@ -666,39 +660,43 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
               initialEntries: [
                 OverlayEntry(builder: (context) {
                   return Stack(
+                    fit: StackFit.expand,
                     children: [
-                      Container(
-                        color: kColorCanvas,
-                        child: isWebDesktop
-                            ? getBodyForDesktopWithListener()
-                            : SafeArea(
-                                top: !useIpadOverlayBar,
-                                bottom: !useIpadOverlayBar,
-                                left: !useIpadOverlayBar,
-                                right: !useIpadOverlayBar,
-                                child: OrientationBuilder(
-                                    builder: (ctx, orientation) {
-                                  if (_currentOrientation != orientation) {
-                                    Timer(const Duration(milliseconds: 200),
-                                        () {
-                                      gFFI.dialogManager
-                                          .resetMobileActionsOverlay(ffi: gFFI);
-                                      _currentOrientation = orientation;
-                                      gFFI.canvasModel.updateViewStyle();
-                                    });
-                                  }
-                                  return Container(
-                                    color: MyTheme.canvasColor,
-                                    child: withKeyHelpTools(
-                                        inputModel.isPhysicalMouse.value
-                                            ? getBodyForMobile()
-                                            : RawTouchGestureDetectorRegion(
-                                                child: getBodyForMobile(),
-                                                ffi: gFFI,
-                                              )),
-                                  );
-                                }),
-                              ),
+                      Positioned.fill(
+                        child: Container(
+                          color: kColorCanvas,
+                          child: isWebDesktop
+                              ? getBodyForDesktopWithListener()
+                              : SafeArea(
+                                  top: !useIpadOverlayBar,
+                                  bottom: !useIpadOverlayBar,
+                                  left: !useIpadOverlayBar,
+                                  right: !useIpadOverlayBar,
+                                  child: OrientationBuilder(
+                                      builder: (ctx, orientation) {
+                                    if (_currentOrientation != orientation) {
+                                      Timer(const Duration(milliseconds: 200),
+                                          () {
+                                        gFFI.dialogManager
+                                            .resetMobileActionsOverlay(
+                                                ffi: gFFI);
+                                        _currentOrientation = orientation;
+                                        gFFI.canvasModel.updateViewStyle();
+                                      });
+                                    }
+                                    return Container(
+                                      color: MyTheme.canvasColor,
+                                      child: withKeyHelpTools(
+                                          inputModel.isPhysicalMouse.value
+                                              ? getBodyForMobile()
+                                              : RawTouchGestureDetectorRegion(
+                                                  child: getBodyForMobile(),
+                                                  ffi: gFFI,
+                                                )),
+                                    );
+                                  }),
+                                ),
+                        ),
                       ),
                       if (useIpadOverlayBar &&
                           gFFI.ffiModel.pi.isSet.isTrue &&
@@ -944,9 +942,49 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                       onTap: () {
                         final menus = toolbarPrivacyMode(
                             privacyState, context, widget.id, gFFI);
-                        if (menus.isNotEmpty) {
-                          menus.first.onChanged?.call(!isPrivacyOn);
+                        if (menus.isEmpty) return;
+                        if (isPrivacyOn || menus.length == 1) {
+                          final activeMenu = menus.firstWhere(
+                            (m) => m.value,
+                            orElse: () => menus.first,
+                          );
+                          activeMenu.onChanged?.call(!isPrivacyOn);
+                          return;
                         }
+                        // Multiple privacy implementations (e.g. Windows Mode 1 / Mode 2):
+                        // let user choose the working mode cleanly.
+                        gFFI.dialogManager.show((setState, close, ctx) {
+                          return CustomAlertDialog(
+                            title: const Text('选择隐私屏模式'),
+                            content: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: menus
+                                  .map(
+                                    (m) => ListTile(
+                                      dense: true,
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      leading: Icon(
+                                        m.value
+                                            ? Icons.check_circle_rounded
+                                            : Icons.visibility_off_outlined,
+                                        color: m.value
+                                            ? IpadMacColors.accentBlue
+                                            : IpadMacColors.textSecondary,
+                                        size: 20,
+                                      ),
+                                      title: m.child,
+                                      onTap: () {
+                                        close();
+                                        m.onChanged?.call(!m.value);
+                                      },
+                                    ),
+                                  )
+                                  .toList(),
+                            ),
+                          );
+                        }, clickMaskDismiss: true, backDismiss: true);
                       },
                     );
                   }),
