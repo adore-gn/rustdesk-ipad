@@ -7,7 +7,9 @@ import '../../common.dart';
 import '../../common/widgets/chat_page.dart';
 import '../../models/platform_model.dart';
 import '../../models/state_model.dart';
+import '../ipad_theme.dart';
 import 'connection_page.dart';
+import 'ipad_mac_shell.dart';
 
 abstract class PageShape extends Widget {
   final String title = "";
@@ -61,6 +63,9 @@ class HomePageState extends State<HomePage> {
 
   @override
   Widget build(BuildContext context) {
+    if (isIpadLayout(context)) {
+      return const IpadMacShell();
+    }
     return WillPopScope(
         onWillPop: () async {
           if (_selectedIndex != 0) {

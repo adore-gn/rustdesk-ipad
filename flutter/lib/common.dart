@@ -472,18 +472,19 @@ class MyTheme {
     useMaterial3: false,
     brightness: Brightness.dark,
     hoverColor: Color.fromARGB(255, 45, 46, 53),
-    scaffoldBackgroundColor: Color(0xFF18191E),
-    dialogBackgroundColor: Color(0xFF18191E),
+    scaffoldBackgroundColor: isIOS ? const Color(0xFF1C1C1E) : Color(0xFF18191E),
+    dialogBackgroundColor: isIOS ? const Color(0xFF23252A) : Color(0xFF18191E),
     appBarTheme: AppBarTheme(
       shadowColor: Colors.transparent,
+      backgroundColor: isIOS ? const Color(0xFF1C1C1E) : null,
     ),
     dialogTheme: DialogTheme(
       elevation: 15,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18.0),
+        borderRadius: BorderRadius.circular(isIOS ? 14.0 : 18.0),
         side: BorderSide(
           width: 1,
-          color: Color(0xFF24252B),
+          color: isIOS ? const Color(0x1FFFFFFF) : Color(0xFF24252B),
         ),
       ),
     ),
@@ -509,7 +510,7 @@ class MyTheme {
         color: accent80,
       ),
     ),
-    cardColor: Color(0xFF24252B),
+    cardColor: isIOS ? const Color(0xFF282A2E) : Color(0xFF24252B),
     visualDensity: VisualDensity.adaptivePlatformDensity,
     tabBarTheme: const TabBarTheme(
       labelColor: Colors.white70,
@@ -560,14 +561,17 @@ class MyTheme {
         style: MenuStyle(
             backgroundColor: MaterialStatePropertyAll(Color(0xFF121212)))),
     colorScheme: ColorScheme.dark(
-      primary: Colors.blue,
-      secondary: accent,
-      background: Color(0xFF24252B),
+      primary: isIOS ? const Color(0xFF0A84FF) : Colors.blue,
+      secondary: isIOS ? const Color(0xFF0A84FF) : accent,
+      background: isIOS ? const Color(0xFF1C1C1E) : Color(0xFF24252B),
+      surface: isIOS ? const Color(0xFF282A2E) : const Color(0xFF24252B),
     ),
     popupMenuTheme: PopupMenuThemeData(
+        color: isIOS ? const Color(0xFF25262B) : null,
         shape: RoundedRectangleBorder(
-      side: BorderSide(color: Colors.white24),
-      borderRadius: BorderRadius.all(Radius.circular(8.0)),
+      side: BorderSide(
+          color: isIOS ? const Color(0x1FFFFFFF) : Colors.white24),
+      borderRadius: BorderRadius.all(Radius.circular(isIOS ? 12.0 : 8.0)),
     )),
   ).copyWith(
     extensions: <ThemeExtension<dynamic>>[
@@ -577,7 +581,11 @@ class MyTheme {
   );
 
   static ThemeMode getThemeModePreference() {
-    return themeModeFromString(bind.mainGetLocalOption(key: kCommConfKeyTheme));
+    final saved = bind.mainGetLocalOption(key: kCommConfKeyTheme);
+    if (isIOS && saved.isEmpty) {
+      return ThemeMode.dark;
+    }
+    return themeModeFromString(saved);
   }
 
   static Future<void> changeDarkMode(ThemeMode mode) async {

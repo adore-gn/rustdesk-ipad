@@ -23,6 +23,7 @@ import '../../models/model.dart';
 import '../../models/platform_model.dart';
 import '../../models/shortcut_model.dart';
 import '../../utils/image.dart';
+import '../ipad_theme.dart';
 import '../widgets/dialog.dart';
 import '../widgets/custom_scale_widget.dart';
 
@@ -107,6 +108,14 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   Worker? _waylandKeyboardGateWorker;
   bool _waylandKeyboardGateInitialized = false;
 
+  // Built-in iPad auto-fit resolution state
+  Worker? _autoFitResolutionWorker;
+  Timer? _autoFitRetryTimer;
+  bool _autoFitApplied = false;
+  int? _autoFitDisplay;
+  int? _autoFitOrigWidth;
+  int? _autoFitOrigHeight;
+
   InputModel get inputModel => gFFI.inputModel;
   SessionID get sessionId => gFFI.sessionId;
 
@@ -165,6 +174,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
         registerSessionShortcutActions(gFFI);
         _registerMobileChatShortcut();
         registerToolbarShortcuts(context, widget.id, gFFI);
+        _scheduleAutoFitIpadResolution();
       }
     });
     WidgetsBinding.instance.addObserver(this);
@@ -182,12 +192,114 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     if (gFFI.ffiModel.pi.isSet.value) {
       _initWaylandKeyboardGateIfNeeded();
     }
+    _autoFitResolutionWorker = ever(gFFI.ffiModel.pi.isSet, (bool isSet) {
+      if (isSet) {
+        _scheduleAutoFitIpadResolution();
+      }
+    });
+  }
+
+  void _scheduleAutoFitIpadResolution() {
+    if (!isIOS || _autoFitApplied || !mounted) return;
+    _tryAutoFitIpadResolution();
+    if (!_autoFitApplied) {
+      _autoFitRetryTimer?.cancel();
+      _autoFitRetryTimer = Timer(const Duration(milliseconds: 500), () {
+        if (mounted && !_autoFitApplied) {
+          _tryAutoFitIpadResolution();
+        }
+      });
+    }
+  }
+
+  Future<void> _tryAutoFitIpadResolution() async {
+    if (!isIOS || _autoFitApplied || !mounted) return;
+    if (!isIpadLayout(context)) return;
+
+    final ffiModel = gFFI.ffiModel;
+    final pi = ffiModel.pi;
+    if (!pi.isSet.value || ffiModel.viewOnly || !ffiModel.keyboard) return;
+
+    final display = pi.tryGetDisplayIfNotAllDisplay(display: pi.currentDisplay);
+    final resolutions = pi.resolutions;
+    if (display == null || resolutions.isEmpty) return;
+
+    final targetRatio = currentIpadLandscapeRatio(context);
+    final maxW =
+        display.isOriginalResolutionSet ? display.originalWidth : display.width;
+    final maxH = display.isOriginalResolutionSet
+        ? display.originalHeight
+        : display.height;
+
+    final best = pickBestIpadResolution(
+      resolutions: resolutions,
+      targetRatio: targetRatio,
+      maxWidth: maxW,
+      maxHeight: maxH,
+    );
+    if (best == null) return;
+
+    _autoFitApplied = true;
+    _autoFitRetryTimer?.cancel();
+
+    // Ensure adaptive scaling so the remote desktop fills the iPad screen.
+    try {
+      final currentStyle =
+          await bind.sessionGetViewStyle(sessionId: sessionId) ?? '';
+      if (currentStyle != kRemoteViewStyleAdaptive) {
+        await bind.sessionSetViewStyle(
+            sessionId: sessionId, value: kRemoteViewStyleAdaptive);
+        await gFFI.canvasModel.updateViewStyle();
+      }
+    } catch (_) {}
+
+    if (best.width != display.width || best.height != display.height) {
+      _autoFitDisplay = pi.currentDisplay;
+      _autoFitOrigWidth = maxW;
+      _autoFitOrigHeight = maxH;
+      debugPrint(
+          '[iPad AutoFit] Switching remote display ${pi.currentDisplay} from '
+          '${display.width}x${display.height} (orig ${maxW}x$maxH) to '
+          '${best.width}x${best.height} for ratio ${targetRatio.toStringAsFixed(3)}');
+      bind.sessionChangeResolution(
+        sessionId: sessionId,
+        display: pi.currentDisplay,
+        width: best.width,
+        height: best.height,
+      );
+    }
+  }
+
+  void _restoreAutoFitResolutionIfNeeded() {
+    if (!_autoFitApplied) return;
+    final display = _autoFitDisplay;
+    final origW = _autoFitOrigWidth;
+    final origH = _autoFitOrigHeight;
+    _autoFitDisplay = null;
+    _autoFitOrigWidth = null;
+    _autoFitOrigHeight = null;
+    if (display != null && origW != null && origH != null && origW > 0 && origH > 0) {
+      try {
+        debugPrint(
+            '[iPad AutoFit] Restoring remote display $display to ${origW}x$origH');
+        bind.sessionChangeResolution(
+          sessionId: sessionId,
+          display: display,
+          width: origW,
+          height: origH,
+        );
+      } catch (_) {}
+    }
   }
 
   @override
   Future<void> dispose() async {
     HardwareKeyboard.instance.removeHandler(_handleLocalKeyEvent);
     WidgetsBinding.instance.removeObserver(this);
+    // Restore original remote resolution before closing the session.
+    _restoreAutoFitResolutionIfNeeded();
+    _autoFitRetryTimer?.cancel();
+    _autoFitResolutionWorker?.dispose();
     // Close the session up-front. `gFFI.close()` below only calls `sessionClose`
     // after several awaits (canvas save, image update, the `enable_soft_keyboard`
     // platform call), so if the app is backgrounded while this page is disposing,
@@ -493,9 +605,11 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     final keyboardIsVisible =
         keyboardVisibilityController.isVisible && _showEdit;
     final showActionButton = !_showBar || keyboardIsVisible || _showGestureHelp;
+    final useIpadOverlayBar = isIpadLayout(context) && !isWebDesktop;
 
     return WillPopScope(
       onWillPop: () async {
+        _restoreAutoFitResolutionIfNeeded();
         clientClose(sessionId, gFFI);
         return false;
       },
@@ -504,7 +618,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
           floatingActionButtonLocation: keyboardIsVisible
               ? FABLocation(FloatingActionButtonLocation.endFloat, 0, -35)
               : null,
-          floatingActionButton: !showActionButton
+          floatingActionButton: useIpadOverlayBar || !showActionButton
               ? null
               : FloatingActionButton(
                   mini: !keyboardIsVisible,
@@ -529,58 +643,364 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                       }
                     });
                   }),
-          bottomNavigationBar: Obx(() => Stack(
-                alignment: Alignment.bottomCenter,
-                children: [
-                  gFFI.ffiModel.pi.isSet.isTrue &&
-                          gFFI.ffiModel.waitForFirstImage.isTrue
-                      ? emptyOverlay(MyTheme.canvasColor)
-                      : () {
-                          gFFI.ffiModel.tryShowAndroidActionsOverlay();
-                          return Offstage();
-                        }(),
-                  _bottomWidget(),
-                  gFFI.ffiModel.pi.isSet.isFalse
-                      ? emptyOverlay(MyTheme.canvasColor)
-                      : Offstage(),
-                ],
-              )),
+          bottomNavigationBar: useIpadOverlayBar
+              ? null
+              : Obx(() => Stack(
+                    alignment: Alignment.bottomCenter,
+                    children: [
+                      gFFI.ffiModel.pi.isSet.isTrue &&
+                              gFFI.ffiModel.waitForFirstImage.isTrue
+                          ? emptyOverlay(MyTheme.canvasColor)
+                          : () {
+                              gFFI.ffiModel.tryShowAndroidActionsOverlay();
+                              return Offstage();
+                            }(),
+                      _bottomWidget(),
+                      gFFI.ffiModel.pi.isSet.isFalse
+                          ? emptyOverlay(MyTheme.canvasColor)
+                          : Offstage(),
+                    ],
+                  )),
           body: Obx(
             () => getRawPointerAndKeyBody(Overlay(
               initialEntries: [
                 OverlayEntry(builder: (context) {
-                  return Container(
-                    color: kColorCanvas,
-                    child: isWebDesktop
-                        ? getBodyForDesktopWithListener()
-                        : SafeArea(
-                            child:
-                                OrientationBuilder(builder: (ctx, orientation) {
-                              if (_currentOrientation != orientation) {
-                                Timer(const Duration(milliseconds: 200), () {
-                                  gFFI.dialogManager
-                                      .resetMobileActionsOverlay(ffi: gFFI);
-                                  _currentOrientation = orientation;
-                                  gFFI.canvasModel.updateViewStyle();
-                                });
-                              }
-                              return Container(
-                                color: MyTheme.canvasColor,
-                                child: withKeyHelpTools(
-                                    inputModel.isPhysicalMouse.value
-                                        ? getBodyForMobile()
-                                        : RawTouchGestureDetectorRegion(
-                                            child: getBodyForMobile(),
-                                            ffi: gFFI,
-                                          )),
-                              );
-                            }),
-                          ),
+                  return Stack(
+                    children: [
+                      Container(
+                        color: kColorCanvas,
+                        child: isWebDesktop
+                            ? getBodyForDesktopWithListener()
+                            : SafeArea(
+                                top: !useIpadOverlayBar,
+                                bottom: !useIpadOverlayBar,
+                                left: !useIpadOverlayBar,
+                                right: !useIpadOverlayBar,
+                                child: OrientationBuilder(
+                                    builder: (ctx, orientation) {
+                                  if (_currentOrientation != orientation) {
+                                    Timer(const Duration(milliseconds: 200),
+                                        () {
+                                      gFFI.dialogManager
+                                          .resetMobileActionsOverlay(ffi: gFFI);
+                                      _currentOrientation = orientation;
+                                      gFFI.canvasModel.updateViewStyle();
+                                    });
+                                  }
+                                  return Container(
+                                    color: MyTheme.canvasColor,
+                                    child: withKeyHelpTools(
+                                        inputModel.isPhysicalMouse.value
+                                            ? getBodyForMobile()
+                                            : RawTouchGestureDetectorRegion(
+                                                child: getBodyForMobile(),
+                                                ffi: gFFI,
+                                              )),
+                                  );
+                                }),
+                              ),
+                      ),
+                      if (useIpadOverlayBar &&
+                          gFFI.ffiModel.pi.isSet.isTrue &&
+                          gFFI.ffiModel.pi.displays.isNotEmpty)
+                        _buildIpadFloatingOverlay(
+                            context, keyboardIsVisible),
+                    ],
                   );
                 })
               ],
             )),
           )),
+    );
+  }
+
+  Widget _buildIpadFloatingOverlay(
+      BuildContext context, bool keyboardIsVisible) {
+    if (_showGestureHelp) {
+      return Positioned(
+        left: 24,
+        right: 24,
+        bottom: 18,
+        child: FrostedGlassContainer(
+          color: IpadMacColors.toolbarGlass,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: IpadMacColors.borderMedium, width: 1),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x66000000),
+              blurRadius: 24,
+              offset: Offset(0, 8),
+            )
+          ],
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    '触控与手势设置',
+                    style: TextStyle(
+                      color: IpadMacColors.textPrimary,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close_rounded,
+                        size: 18, color: IpadMacColors.textSecondary),
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(),
+                    onPressed: () => setState(() => _showGestureHelp = false),
+                  ),
+                ],
+              ),
+              GestureHelp(
+                touchMode: gFFI.ffiModel.touchMode,
+                onTouchModeChange: (t) {
+                  gFFI.ffiModel.toggleTouchMode();
+                  final v = gFFI.ffiModel.touchMode ? 'Y' : 'N';
+                  bind.mainSetLocalOption(key: kOptionTouchMode, value: v);
+                },
+                virtualMouseMode: gFFI.ffiModel.virtualMouseMode,
+                inputModel: gFFI.inputModel,
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (keyboardIsVisible || !_showBar) {
+      return Positioned(
+        bottom: keyboardIsVisible ? 12 : 14,
+        left: 0,
+        right: 0,
+        child: Center(
+          child: GestureDetector(
+            onTap: () {
+              setState(() {
+                if (keyboardIsVisible) {
+                  _showEdit = false;
+                  gFFI.invokeMethod("enable_soft_keyboard", false);
+                  _mobileFocusNode.unfocus();
+                  _physicalFocusNode.requestFocus();
+                } else {
+                  _showBar = true;
+                }
+              });
+            },
+            child: FrostedGlassContainer(
+              color: IpadMacColors.toolbarCollapsedGlass,
+              blurSigma: 16,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: IpadMacColors.borderMedium, width: 1),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    keyboardIsVisible
+                        ? Icons.keyboard_hide_rounded
+                        : Icons.keyboard_arrow_up_rounded,
+                    size: 16,
+                    color: IpadMacColors.textSecondary,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    keyboardIsVisible ? '收起键盘' : '控制条',
+                    style: const TextStyle(
+                      color: IpadMacColors.textSecondary,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    final ffiModel = Provider.of<FfiModel>(context);
+    final privacyState = PrivacyModeState.find(widget.id);
+    final privacyMenus =
+        toolbarPrivacyMode(privacyState, context, widget.id, gFFI);
+    final canTogglePrivacy = privacyMenus.isNotEmpty;
+
+    Widget pillButton({
+      required IconData icon,
+      required String label,
+      required VoidCallback? onTap,
+      Color? iconColor,
+      bool active = false,
+      bool danger = false,
+    }) {
+      final fg = danger
+          ? IpadMacColors.dangerRed
+          : active
+              ? Colors.white
+              : (iconColor ?? IpadMacColors.textPrimary);
+      final bg = active
+          ? IpadMacColors.accentBlue
+          : danger
+              ? IpadMacColors.dangerRed.withOpacity(0.14)
+              : Colors.transparent;
+      return Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+            decoration: BoxDecoration(
+              color: bg,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 17, color: fg),
+                if (label.isNotEmpty) ...[
+                  const SizedBox(width: 5),
+                  Text(
+                    label,
+                    style: TextStyle(
+                      color: fg,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Positioned(
+      bottom: 16,
+      left: 0,
+      right: 0,
+      child: Center(
+        child: FrostedGlassContainer(
+          color: IpadMacColors.toolbarGlass,
+          blurSigma: 22,
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: IpadMacColors.borderMedium, width: 1),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x66000000),
+              blurRadius: 24,
+              offset: Offset(0, 8),
+            )
+          ],
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                pillButton(
+                  icon: Icons.power_settings_new_rounded,
+                  label: '断开',
+                  danger: true,
+                  onTap: () {
+                    _restoreAutoFitResolutionIfNeeded();
+                    clientClose(sessionId, gFFI);
+                  },
+                ),
+                const SizedBox(width: 4),
+                Container(
+                  width: 1,
+                  height: 20,
+                  color: IpadMacColors.borderHairline,
+                ),
+                const SizedBox(width: 4),
+                if (bind.mainGetBuildinOption(
+                        key: kOptionHideToolbarDisplaySettings) !=
+                    'Y')
+                  pillButton(
+                    icon: Icons.desktop_windows_rounded,
+                    label: '显示',
+                    onTap: () {
+                      setState(() => _showEdit = false);
+                      showOptions(context, widget.id, gFFI.dialogManager);
+                    },
+                  ),
+                if (canTogglePrivacy)
+                  Obx(() {
+                    final isPrivacyOn = privacyState.isNotEmpty;
+                    return pillButton(
+                      icon: isPrivacyOn
+                          ? Icons.visibility_off_rounded
+                          : Icons.visibility_off_outlined,
+                      label: '隐私屏',
+                      active: isPrivacyOn,
+                      onTap: () {
+                        final menus = toolbarPrivacyMode(
+                            privacyState, context, widget.id, gFFI);
+                        if (menus.isNotEmpty) {
+                          menus.first.onChanged?.call(!isPrivacyOn);
+                        }
+                      },
+                    );
+                  }),
+                if (!ffiModel.viewOnly && ffiModel.keyboard) ...[
+                  pillButton(
+                    icon: Icons.keyboard_rounded,
+                    label: '键盘',
+                    onTap: openKeyboard,
+                  ),
+                  if (bind.mainGetBuildinOption(
+                          key: kOptionHideToolbarKeyboardSettings) !=
+                      'Y')
+                    pillButton(
+                      icon: gFFI.ffiModel.touchMode
+                          ? Icons.touch_app_rounded
+                          : Icons.mouse_rounded,
+                      label: gFFI.ffiModel.touchMode ? '触控' : '鼠标',
+                      onTap: () =>
+                          setState(() => _showGestureHelp = !_showGestureHelp),
+                    ),
+                ],
+                pillButton(
+                  icon: Icons.chat_bubble_outline_rounded,
+                  label: '消息',
+                  onTap: () => onPressedTextChat(widget.id),
+                ),
+                pillButton(
+                  icon: Icons.more_horiz_rounded,
+                  label: '更多',
+                  onTap: () {
+                    setState(() => _showEdit = false);
+                    showActions(widget.id);
+                  },
+                ),
+                const SizedBox(width: 4),
+                Container(
+                  width: 1,
+                  height: 20,
+                  color: IpadMacColors.borderHairline,
+                ),
+                const SizedBox(width: 4),
+                Obx(() => pillButton(
+                      icon: Icons.keyboard_arrow_down_rounded,
+                      label: '',
+                      iconColor: IpadMacColors.textSecondary,
+                      onTap: gFFI.ffiModel.waitForFirstImage.isTrue
+                          ? null
+                          : () => setState(() => _showBar = false),
+                    )),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 
