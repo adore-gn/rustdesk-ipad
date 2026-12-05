@@ -40,6 +40,11 @@ bool isIpadLayout(BuildContext context) {
   return size.shortestSide >= 600 || size.width >= 720;
 }
 
+/// Returns true when the Space Gray macOS glass card style should be used.
+bool isMacGlassCardLayout(BuildContext context) {
+  return isIpadLayout(context) || isWindows;
+}
+
 /// Picks the best supported remote resolution matching the iPad aspect ratio.
 ///
 /// Filters resolutions so neither dimension exceeds the original remote screen

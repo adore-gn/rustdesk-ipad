@@ -250,7 +250,7 @@ class _PeersViewState extends State<_PeersView>
               // No need to listen the currentTab change event.
               // Because the currentTab change event will trigger the peers change event,
               // and the peers change event will trigger _buildPeersView().
-              if (isIpadLayout(context)) {
+              if (isMacGlassCardLayout(context)) {
                 return SizedBox(
                     width: 260, height: 126, child: visibilityChild);
               }
@@ -268,7 +268,7 @@ class _PeersViewState extends State<_PeersView>
             // We should avoid too many rebuilds. Win10(Some machines) on Flutter 3.19.6.
             // Continious rebuilds of `ListView.builder` will cause memory leak.
             // Simple demo can reproduce this issue.
-            final bool useIpadGrid = isIpadLayout(context);
+            final bool useIpadGrid = isMacGlassCardLayout(context);
             final Widget child = useIpadGrid
                 ? DynamicGridView.builder(
                     gridDelegate: SliverGridDelegateWithWrapping(

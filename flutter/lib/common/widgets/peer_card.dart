@@ -56,7 +56,7 @@ class _PeerCardState extends State<_PeerCard>
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    if (isIpadLayout(context)) {
+    if (isMacGlassCardLayout(context)) {
       return _buildIpadMacCard(context);
     }
     return Obx(() =>
