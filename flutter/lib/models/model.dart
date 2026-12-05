@@ -3453,6 +3453,12 @@ class CursorModel with ChangeNotifier {
     dy = newPos.y - _y;
     _x = newPos.x;
     _y = newPos.y;
+    final minScale = parent.target?.imageModel.minScale ?? 1.0;
+    final lockIpadCanvas = isIOS && scale <= minScale * 1.05;
+    if (lockIpadCanvas) {
+      tryMoveCanvasX = false;
+      tryMoveCanvasY = false;
+    }
     if (tryMoveCanvasX && dx != 0) {
       parent.target?.canvasModel.panX(-dx * scale);
     }

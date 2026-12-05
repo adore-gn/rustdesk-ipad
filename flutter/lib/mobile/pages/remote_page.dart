@@ -116,6 +116,9 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   int? _autoFitOrigWidth;
   int? _autoFitOrigHeight;
 
+  // Draggable floating toolbar position for iPad
+  Offset? _ipadToolbarPos;
+
   InputModel get inputModel => gFFI.inputModel;
   SessionID get sessionId => gFFI.sessionId;
 
@@ -261,6 +264,12 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
         width: best.width,
         height: best.height,
       );
+      Timer(const Duration(milliseconds: 700), () {
+        if (mounted) {
+          gFFI.canvasModel.updateViewStyle();
+          gFFI.canvasModel.resetOffset();
+        }
+      });
     }
   }
 
@@ -771,51 +780,73 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     }
 
     if (keyboardIsVisible || !_showBar) {
+      final screenSize = MediaQuery.of(context).size;
+      final defaultPos = Offset(
+        (screenSize.width - 96) / 2,
+        screenSize.height - 54,
+      );
+      final pos = _ipadToolbarPos ?? defaultPos;
+      final clampedLeft = pos.dx.clamp(12.0, (screenSize.width - 108).clamp(12.0, screenSize.width));
+      final clampedTop = pos.dy.clamp(12.0, (screenSize.height - 46).clamp(12.0, screenSize.height));
+
       return Positioned(
-        bottom: keyboardIsVisible ? 12 : 14,
-        left: 0,
-        right: 0,
-        child: Center(
-          child: GestureDetector(
-            onTap: () {
-              setState(() {
-                if (keyboardIsVisible) {
-                  _showEdit = false;
-                  gFFI.invokeMethod("enable_soft_keyboard", false);
-                  _mobileFocusNode.unfocus();
-                  _physicalFocusNode.requestFocus();
-                } else {
-                  _showBar = true;
-                }
-              });
-            },
-            child: FrostedGlassContainer(
-              color: IpadMacColors.toolbarCollapsedGlass,
-              blurSigma: 16,
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: IpadMacColors.borderMedium, width: 1),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    keyboardIsVisible
-                        ? Icons.keyboard_hide_rounded
-                        : Icons.keyboard_arrow_up_rounded,
-                    size: 16,
-                    color: IpadMacColors.textSecondary,
+        left: clampedLeft,
+        top: clampedTop,
+        child: GestureDetector(
+          onPanUpdate: (details) {
+            setState(() {
+              final cur = _ipadToolbarPos ?? Offset(clampedLeft, clampedTop);
+              _ipadToolbarPos = Offset(
+                (cur.dx + details.delta.dx).clamp(12.0, (screenSize.width - 108).clamp(12.0, screenSize.width)),
+                (cur.dy + details.delta.dy).clamp(12.0, (screenSize.height - 46).clamp(12.0, screenSize.height)),
+              );
+            });
+          },
+          onTap: () {
+            setState(() {
+              if (keyboardIsVisible) {
+                _showEdit = false;
+                gFFI.invokeMethod("enable_soft_keyboard", false);
+                _mobileFocusNode.unfocus();
+                _physicalFocusNode.requestFocus();
+              } else {
+                _showBar = true;
+              }
+            });
+          },
+          child: FrostedGlassContainer(
+            color: IpadMacColors.toolbarCollapsedGlass,
+            blurSigma: 16,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: IpadMacColors.borderMedium, width: 1),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x55000000),
+                blurRadius: 14,
+                offset: Offset(0, 4),
+              )
+            ],
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  keyboardIsVisible
+                      ? Icons.keyboard_hide_rounded
+                      : Icons.tune_rounded,
+                  size: 15,
+                  color: IpadMacColors.textPrimary,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  keyboardIsVisible ? '收起键盘' : '控制条',
+                  style: const TextStyle(
+                    color: IpadMacColors.textPrimary,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
                   ),
-                  const SizedBox(width: 6),
-                  Text(
-                    keyboardIsVisible ? '收起键盘' : '控制条',
-                    style: const TextStyle(
-                      color: IpadMacColors.textSecondary,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ),
@@ -880,30 +911,60 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       );
     }
 
+    final screenSize = MediaQuery.of(context).size;
+    final estimatedBarWidth = (screenSize.width - 32).clamp(320.0, 580.0);
+    final defaultExpandedPos = Offset(
+      ((screenSize.width - estimatedBarWidth) / 2).clamp(16.0, screenSize.width - 320),
+      (screenSize.height - 68).clamp(16.0, screenSize.height - 60),
+    );
+    final rawPos = _ipadToolbarPos ?? defaultExpandedPos;
+    final maxLeft = (screenSize.width - 280).clamp(12.0, screenSize.width);
+    final maxTop = (screenSize.height - 58).clamp(12.0, screenSize.height);
+    final expandedLeft = rawPos.dx.clamp(12.0, maxLeft);
+    final expandedTop = rawPos.dy.clamp(12.0, maxTop);
+
     return Positioned(
-      bottom: 16,
-      left: 0,
-      right: 0,
-      child: Center(
-        child: FrostedGlassContainer(
-          color: IpadMacColors.toolbarGlass,
-          blurSigma: 22,
-          borderRadius: BorderRadius.circular(22),
-          border: Border.all(color: IpadMacColors.borderMedium, width: 1),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x66000000),
-              blurRadius: 24,
-              offset: Offset(0, 8),
-            )
-          ],
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                pillButton(
+      left: expandedLeft,
+      top: expandedTop,
+      child: GestureDetector(
+        onPanUpdate: (details) {
+          setState(() {
+            final cur = _ipadToolbarPos ?? Offset(expandedLeft, expandedTop);
+            _ipadToolbarPos = Offset(
+              (cur.dx + details.delta.dx).clamp(12.0, maxLeft),
+              (cur.dy + details.delta.dy).clamp(12.0, maxTop),
+            );
+          });
+        },
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: screenSize.width - 24),
+          child: FrostedGlassContainer(
+            color: IpadMacColors.toolbarGlass,
+            blurSigma: 22,
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: IpadMacColors.borderMedium, width: 1),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x66000000),
+                blurRadius: 24,
+                offset: Offset(0, 8),
+              )
+            ],
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Padding(
+                    padding: EdgeInsets.only(left: 2, right: 4),
+                    child: Icon(
+                      Icons.drag_indicator_rounded,
+                      size: 16,
+                      color: IpadMacColors.textMuted,
+                    ),
+                  ),
+                  pillButton(
                   icon: Icons.power_settings_new_rounded,
                   label: '断开',
                   danger: true,
@@ -1038,6 +1099,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
             ),
           ),
         ),
+      ),
       ),
     );
   }

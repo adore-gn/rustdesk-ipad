@@ -94,7 +94,9 @@ class _DesktopServerPageState extends State<DesktopServerPage>
       child: Consumer<ServerModel>(
         builder: (context, serverModel, child) {
           final body = Scaffold(
-            backgroundColor: Theme.of(context).colorScheme.background,
+            backgroundColor: isWindows
+                ? const Color(0xFF1C1C1E)
+                : Theme.of(context).colorScheme.background,
             body: ConnectionManager(),
           );
           return isLinux
@@ -457,15 +459,21 @@ class _CmHeaderState extends State<_CmHeader>
     super.build(context);
     return Container(
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(10.0),
-        gradient: LinearGradient(
-          begin: Alignment.topRight,
-          end: Alignment.bottomLeft,
-          colors: [
-            Color(0xff00bfe1),
-            Color(0xff0071ff),
-          ],
-        ),
+        borderRadius: BorderRadius.circular(12.0),
+        color: isWindows ? const Color(0xFF282A2E) : null,
+        border: isWindows
+            ? Border.all(color: const Color(0x1AFFFFFF), width: 1)
+            : null,
+        gradient: isWindows
+            ? null
+            : LinearGradient(
+                begin: Alignment.topRight,
+                end: Alignment.bottomLeft,
+                colors: [
+                  Color(0xff00bfe1),
+                  Color(0xff0071ff),
+                ],
+              ),
       ),
       margin: EdgeInsets.symmetric(horizontal: 5.0, vertical: 10.0),
       padding: EdgeInsets.only(
