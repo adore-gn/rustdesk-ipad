@@ -232,7 +232,7 @@ class _IpadMacShellState extends State<IpadMacShell> {
           onTap: () {
             setState(() => _currentNav = tab);
             if (tab == _IpadNavTab.myDevices) {
-              gFFI.abModel.pullAb(quiet: true);
+              gFFI.abModel.pullAb(force: null, quiet: true);
             }
           },
           child: AnimatedContainer(
