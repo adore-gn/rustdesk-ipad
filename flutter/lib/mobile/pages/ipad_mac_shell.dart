@@ -6,7 +6,6 @@ import 'package:flutter_hbb/common/formatter/id_formatter.dart';
 import 'package:flutter_hbb/common/widgets/address_book.dart';
 import 'package:flutter_hbb/common/widgets/peers_view.dart';
 import 'package:flutter_hbb/models/model.dart';
-import 'package:flutter_hbb/models/peer_model.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/models/state_model.dart';
 import 'package:get/get.dart';
@@ -38,7 +37,6 @@ class _IpadMacShellState extends State<IpadMacShell> {
   final IDTextEditingController _idController = IDTextEditingController();
   final TextEditingController _passwordController = TextEditingController();
   final FocusNode _idFocusNode = FocusNode();
-  final AllPeersLoader _allPeersLoader = AllPeersLoader();
 
   bool _useAccessPassword = false;
   String _myId = '';
@@ -55,7 +53,6 @@ class _IpadMacShellState extends State<IpadMacShell> {
     if (!Get.isRegistered<IDTextEditingController>()) {
       Get.put<IDTextEditingController>(_idController);
     }
-    _allPeersLoader.init(setState);
     _loadInitialInfo();
   }
 
