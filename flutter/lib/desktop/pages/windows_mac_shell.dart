@@ -359,7 +359,7 @@ class _WindowsMacShellState extends State<WindowsMacShell> {
                   InkWell(
                     borderRadius: BorderRadius.circular(6),
                     onTap: () =>
-                        DesktopSettingPage.switch2page(SettingsTabKey.safety),
+                        setState(() => _currentNav = _WinNavTab.settings),
                     child: Padding(
                       padding: const EdgeInsets.all(4),
                       child: Icon(Icons.edit_outlined,
@@ -430,16 +430,8 @@ class _WindowsMacShellState extends State<WindowsMacShell> {
         return _buildSectionWrapper(
           p: p,
           title: '设置',
-          subtitle: '深浅外观、硬件加速与网络直连偏好',
-          child: VelaSettingsView(
-            onOpenAdvancedSettings: () {
-              if (DesktopSettingPage.tabKeys.isNotEmpty) {
-                DesktopSettingPage.switch2page(DesktopSettingPage.tabKeys[0]);
-              } else {
-                DesktopSettingPage.switch2page(SettingsTabKey.general);
-              }
-            },
-          ),
+          subtitle: '深浅外观、硬件加速、隐私权限与服务器配置',
+          child: const VelaSettingsView(),
         );
       case _WinNavTab.about:
         return _buildAboutPage(p);

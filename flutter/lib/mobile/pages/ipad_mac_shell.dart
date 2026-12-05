@@ -369,35 +369,11 @@ class _IpadMacShellState extends State<IpadMacShell> {
           child: FavoritePeersView(),
         );
       case _IpadNavTab.settings:
-        if (_showAdvancedSettings) {
-          return Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                TextButton.icon(
-                  onPressed: () =>
-                      setState(() => _showAdvancedSettings = false),
-                  icon: Icon(Icons.arrow_back_ios_new_rounded,
-                      size: 15, color: p.accentBlue),
-                  label: Text('返回 Vela 设置',
-                      style: TextStyle(
-                          color: p.accentBlue, fontWeight: FontWeight.w600)),
-                ),
-                const SizedBox(height: 6),
-                Expanded(child: SettingsPage()),
-              ],
-            ),
-          );
-        }
         return _buildSectionWrapper(
           p: p,
           title: '设置',
-          subtitle: '深浅外观、硬件加速与网络偏好',
-          child: VelaSettingsView(
-            onOpenAdvancedSettings: () =>
-                setState(() => _showAdvancedSettings = true),
-          ),
+          subtitle: '深浅外观、硬件加速、隐私权限与服务器配置',
+          child: const VelaSettingsView(),
         );
       case _IpadNavTab.about:
         return _buildAboutPage(p);

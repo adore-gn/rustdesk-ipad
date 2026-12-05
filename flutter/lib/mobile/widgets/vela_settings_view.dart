@@ -5,20 +5,10 @@ import '../../consts.dart';
 import '../../models/platform_model.dart';
 import '../ipad_theme.dart';
 
-/// Unified macOS-inspired grouped card Settings view for Vela (iPad & Windows).
-///
-/// Covers Dark/Light/System theme switching, hardware codec acceleration,
-/// adaptive bitrate, direct IP access, and provides an inline/sheet escape hatch
-/// to the full native RustDesk settings page for advanced server/security tuning.
+/// Complete, self-contained macOS-inspired Vela Settings page (iPad & Windows).
+/// Replaces legacy RustDesk settings screens with clean grouped rounded cards.
 class VelaSettingsView extends StatefulWidget {
-  final VoidCallback onOpenAdvancedSettings;
-  final String advancedLabel;
-
-  const VelaSettingsView({
-    Key? key,
-    required this.onOpenAdvancedSettings,
-    this.advancedLabel = '全部高级设置（ID/中继服务器、安全锁、隐私权限）',
-  }) : super(key: key);
+  const VelaSettingsView({Key? key}) : super(key: key);
 
   @override
   State<VelaSettingsView> createState() => _VelaSettingsViewState();
@@ -28,12 +18,26 @@ class _VelaSettingsViewState extends State<VelaSettingsView> {
   late ThemeMode _themeMode;
   bool _enableHwcodec = true;
   bool _enableAbr = true;
+  bool _enableDirectxCapture = true;
   bool _enableDirectIp = true;
+  bool _enablePrivacyMode = true;
+
+  final TextEditingController _idServerCtrl = TextEditingController();
+  final TextEditingController _relayServerCtrl = TextEditingController();
+  final TextEditingController _keyCtrl = TextEditingController();
 
   @override
   void initState() {
     super.initState();
     _loadOptions();
+  }
+
+  @override
+  void dispose() {
+    _idServerCtrl.dispose();
+    _relayServerCtrl.dispose();
+    _keyCtrl.dispose();
+    super.dispose();
   }
 
   void _loadOptions() {
@@ -42,8 +46,17 @@ class _VelaSettingsViewState extends State<VelaSettingsView> {
         kOptionEnableHwcodec, bind.mainGetOptionSync(key: kOptionEnableHwcodec));
     _enableAbr = option2bool(
         kOptionEnableAbr, bind.mainGetOptionSync(key: kOptionEnableAbr));
+    _enableDirectxCapture = option2bool(kOptionDirectxCapture,
+        bind.mainGetOptionSync(key: kOptionDirectxCapture));
     _enableDirectIp = option2bool(
         kOptionDirectServer, bind.mainGetOptionSync(key: kOptionDirectServer));
+    _enablePrivacyMode = option2bool(kOptionEnablePrivacyMode,
+        bind.mainGetOptionSync(key: kOptionEnablePrivacyMode));
+
+    _idServerCtrl.text =
+        bind.mainGetOptionSync(key: 'custom-rendezvous-server');
+    _relayServerCtrl.text = bind.mainGetOptionSync(key: 'relay-server');
+    _keyCtrl.text = bind.mainGetOptionSync(key: 'key');
   }
 
   Future<void> _setThemeMode(ThemeMode mode) async {
@@ -58,11 +71,119 @@ class _VelaSettingsViewState extends State<VelaSettingsView> {
     if (mounted) setState(() {});
   }
 
+  Future<void> _saveServerConfig() async {
+    await bind.mainSetOption(
+        key: 'custom-rendezvous-server', value: _idServerCtrl.text.trim());
+    await bind.mainSetOption(
+        key: 'relay-server', value: _relayServerCtrl.text.trim());
+    await bind.mainSetOption(key: 'key', value: _keyCtrl.text.trim());
+    showToast('服务器配置已保存');
+  }
+
+  Future<void> _showPermanentPasswordDialog(VelaPalette p) async {
+    final ctrl1 = TextEditingController();
+    final ctrl2 = TextEditingController();
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        return AlertDialog(
+          backgroundColor: p.cardBg,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: BorderSide(color: p.borderMedium, width: 1),
+          ),
+          title: Text(
+            '设置固定访问密码',
+            style: TextStyle(
+              color: p.textPrimary,
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          content: SizedBox(
+            width: 340,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _dialogField(p, ctrl1, '输入新的固定密码（至少 6 位）'),
+                const SizedBox(height: 10),
+                _dialogField(p, ctrl2, '再次确认密码'),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: Text('取消', style: TextStyle(color: p.textSecondary)),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: p.accentBlue,
+                foregroundColor: Colors.white,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ),
+              onPressed: () async {
+                final pwd = ctrl1.text.trim();
+                if (pwd.length < 6) {
+                  showToast('密码长度至少需要 6 位');
+                  return;
+                }
+                if (pwd != ctrl2.text.trim()) {
+                  showToast('两次输入的密码不一致');
+                  return;
+                }
+                final ok = await bind.mainSetPermanentPasswordWithResult(
+                    password: pwd);
+                if (ctx.mounted) Navigator.of(ctx).pop();
+                showToast(ok ? '固定访问密码已更新' : '密码保存失败，请确认管理员权限');
+              },
+              child: const Text('保存'),
+            ),
+          ],
+        );
+      },
+    );
+    ctrl1.dispose();
+    ctrl2.dispose();
+  }
+
+  Widget _dialogField(
+      VelaPalette p, TextEditingController controller, String hint) {
+    return TextField(
+      controller: controller,
+      obscureText: true,
+      style: TextStyle(color: p.textPrimary, fontSize: 14),
+      decoration: InputDecoration(
+        hintText: hint,
+        hintStyle: TextStyle(color: p.textMuted, fontSize: 13),
+        filled: true,
+        fillColor: p.bgMain,
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(10),
+          borderSide: BorderSide(color: p.borderHairline),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(10),
+          borderSide: BorderSide(color: p.borderHairline),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(10),
+          borderSide: BorderSide(color: p.accentBlue),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = VelaPalette.of(context);
     return ListView(
-      padding: const EdgeInsets.only(bottom: 24),
+      padding: const EdgeInsets.only(bottom: 28),
       children: [
         _buildGroupCard(
           p: p,
@@ -136,12 +257,23 @@ class _VelaSettingsViewState extends State<VelaSettingsView> {
               onChanged: (v) =>
                   _toggleOption(kOptionEnableAbr, v, (nv) => _enableAbr = nv),
             ),
+            if (isWindows) ...[
+              Divider(height: 1, color: p.borderHairline),
+              _buildSwitchRow(
+                p: p,
+                title: 'DirectX 硬件采集',
+                subtitle: 'Windows 下优先使用 DXGI 采集画面，提高帧率并降低 CPU 占用',
+                value: _enableDirectxCapture,
+                onChanged: (v) => _toggleOption(kOptionDirectxCapture, v,
+                    (nv) => _enableDirectxCapture = nv),
+              ),
+            ],
           ],
         ),
         const SizedBox(height: 16),
         _buildGroupCard(
           p: p,
-          header: '网络直连与高级配置',
+          header: '安全与隐私控制',
           children: [
             _buildSwitchRow(
               p: p,
@@ -151,41 +283,157 @@ class _VelaSettingsViewState extends State<VelaSettingsView> {
               onChanged: (v) => _toggleOption(
                   kOptionDirectServer, v, (nv) => _enableDirectIp = nv),
             ),
-            Divider(height: 1, color: p.borderHairline),
-            InkWell(
-              onTap: widget.onOpenAdvancedSettings,
-              child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            widget.advancedLabel,
-                            style: TextStyle(
-                              color: p.textPrimary,
-                              fontSize: 14,
-                              fontWeight: FontWeight.w500,
+            if (isWindows) ...[
+              Divider(height: 1, color: p.borderHairline),
+              _buildSwitchRow(
+                p: p,
+                title: '允许隐私屏模式',
+                subtitle: '允许主控端在远控时隐藏电脑物理显示器画面',
+                value: _enablePrivacyMode,
+                onChanged: (v) => _toggleOption(kOptionEnablePrivacyMode, v,
+                    (nv) => _enablePrivacyMode = nv),
+              ),
+              Divider(height: 1, color: p.borderHairline),
+              InkWell(
+                onTap: () => _showPermanentPasswordDialog(p),
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '设置固定（永久）访问密码',
+                              style: TextStyle(
+                                color: p.textPrimary,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w500,
+                              ),
                             ),
+                            const SizedBox(height: 3),
+                            Text(
+                              '设置后 iPad 记住一次即可免密一键直连',
+                              style:
+                                  TextStyle(color: p.textMuted, fontSize: 12),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: p.subtleChipBg,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: p.borderHairline),
+                        ),
+                        child: Text(
+                          '修改密码',
+                          style: TextStyle(
+                            color: p.accentBlue,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
                           ),
-                          const SizedBox(height: 3),
-                          Text(
-                            '完整保留原版自建服务器、安全密码、快捷键与服务管理',
-                            style: TextStyle(color: p.textMuted, fontSize: 12),
-                          ),
-                        ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: 16),
+        _buildGroupCard(
+          p: p,
+          header: '自建中继服务器（可选，留空即使用默认）',
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _serverInput(p, 'ID 服务器', _idServerCtrl, '例如：39.97.225.105'),
+                  const SizedBox(height: 10),
+                  _serverInput(
+                      p, '中继服务器', _relayServerCtrl, '通常与 ID 服务器相同（可留空）'),
+                  const SizedBox(height: 10),
+                  _serverInput(p, 'Key 公钥', _keyCtrl, '自建服务器生成的公钥字符串'),
+                  const SizedBox(height: 14),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: p.accentBlue,
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 20, vertical: 10),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(9),
+                        ),
+                      ),
+                      onPressed: _saveServerConfig,
+                      child: const Text(
+                        '保存并应用',
+                        style: TextStyle(
+                            fontSize: 13, fontWeight: FontWeight.w600),
                       ),
                     ),
-                    Icon(Icons.chevron_right_rounded,
-                        color: p.accentBlue, size: 20),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ],
+        ),
+      ],
+    );
+  }
+
+  Widget _serverInput(VelaPalette p, String label,
+      TextEditingController controller, String hint) {
+    return Row(
+      children: [
+        SizedBox(
+          width: 84,
+          child: Text(
+            label,
+            style: TextStyle(
+              color: p.textSecondary,
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+        ),
+        Expanded(
+          child: TextField(
+            controller: controller,
+            style: TextStyle(color: p.textPrimary, fontSize: 13),
+            decoration: InputDecoration(
+              hintText: hint,
+              hintStyle: TextStyle(color: p.textMuted, fontSize: 12),
+              filled: true,
+              fillColor: p.bgMain,
+              isDense: true,
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(9),
+                borderSide: BorderSide(color: p.borderHairline),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(9),
+                borderSide: BorderSide(color: p.borderHairline),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(9),
+                borderSide: BorderSide(color: p.accentBlue),
+              ),
+            ),
+          ),
         ),
       ],
     );
