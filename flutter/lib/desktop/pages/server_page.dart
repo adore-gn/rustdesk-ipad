@@ -54,6 +54,15 @@ class _DesktopServerPageState extends State<DesktopServerPage>
   void initState() {
     windowManager.addListener(this);
     super.initState();
+    if (isWindows) {
+      // Auto-minimize incoming connection popup to background on Windows so it
+      // doesn't cover the desktop; user can reopen it from the taskbar anytime.
+      Future.delayed(const Duration(milliseconds: 350), () {
+        if (mounted) {
+          windowManager.minimize();
+        }
+      });
+    }
   }
 
   @override
@@ -99,7 +108,38 @@ class _DesktopServerPageState extends State<DesktopServerPage>
             backgroundColor: isWindows
                 ? p.bgMain
                 : Theme.of(context).colorScheme.background,
-            body: ConnectionManager(),
+            body: isWindows
+                ? Column(
+                    children: [
+                      Expanded(child: ConnectionManager()),
+                      Container(
+                        padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+                        child: SizedBox(
+                          width: double.infinity,
+                          height: 34,
+                          child: OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              backgroundColor: p.cardBg,
+                              foregroundColor: p.textSecondary,
+                              side: BorderSide(color: p.borderHairline),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                            ),
+                            onPressed: () => windowManager.minimize(),
+                            icon: const Icon(
+                                Icons.visibility_off_outlined,
+                                size: 15),
+                            label: const Text(
+                              '隐藏到后台（不断开连接）',
+                              style: TextStyle(fontSize: 12),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  )
+                : ConnectionManager(),
           );
           return isLinux
               ? buildVirtualWindowFrame(context, body)
@@ -638,15 +678,24 @@ class _PrivilegeBoardState extends State<_PrivilegeBoard> {
   Widget buildPermissionIcon(bool enabled, IconData iconData,
       Function(bool)? onTap, String tooltipText,
       {required bool canModify}) {
+    final p = VelaPalette.of(context);
     return Tooltip(
       message: "$tooltipText: ${enabled ? "ON" : "OFF"}",
       waitDuration: Duration.zero,
       child: Container(
         decoration: BoxDecoration(
           color: enabled
-              ? (canModify ? MyTheme.accent : MyTheme.accent.withOpacity(0.6))
-              : Colors.grey[700],
-          borderRadius: BorderRadius.circular(10.0),
+              ? (isWindows
+                  ? p.accentBlue.withOpacity(canModify ? 0.90 : 0.55)
+                  : (canModify ? MyTheme.accent : MyTheme.accent.withOpacity(0.6)))
+              : (isWindows ? p.subtleChipBg : Colors.grey[700]),
+          borderRadius: BorderRadius.circular(11.0),
+          border: isWindows
+              ? Border.all(
+                  color: enabled ? p.accentBlue : p.borderHairline,
+                  width: 1,
+                )
+              : null,
         ),
         padding: EdgeInsets.all(8.0),
         child: InkWell(
@@ -660,7 +709,9 @@ class _PrivilegeBoardState extends State<_PrivilegeBoard> {
               Expanded(
                 child: Icon(
                   iconData,
-                  color: Colors.white,
+                  color: enabled
+                      ? Colors.white
+                      : (isWindows ? p.textMuted : Colors.white),
                 ),
               ),
             ],

@@ -242,7 +242,8 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     _autoFitApplied = true;
     _autoFitRetryTimer?.cancel();
 
-    // Ensure adaptive scaling so the remote desktop fills the iPad screen.
+    // Ensure adaptive scaling and disable redundant remote cursor overlay on iPad
+    // when using a physical mouse so there are no overlapping dual cursors.
     try {
       final currentStyle =
           await bind.sessionGetViewStyle(sessionId: sessionId) ?? '';
@@ -250,6 +251,11 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
         await bind.sessionSetViewStyle(
             sessionId: sessionId, value: kRemoteViewStyleAdaptive);
         await gFFI.canvasModel.updateViewStyle();
+      }
+      if (bind.sessionGetToggleOptionSync(
+          sessionId: sessionId, arg: 'show-remote-cursor')) {
+        bind.sessionToggleOption(
+            sessionId: sessionId, value: 'show-remote-cursor');
       }
     } catch (_) {}
 
@@ -944,7 +950,12 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     final double maxTop = (screenSize.height - 58).clamp(12.0, screenSize.height);
     final bool hasCustomExpandedPos = _expandedBarPos != null;
 
-    final barContent = GestureDetector(
+    final barContent = Listener(
+      behavior: HitTestBehavior.opaque,
+      onPointerDown: (_) {},
+      onPointerMove: (_) {},
+      onPointerHover: (_) {},
+      child: GestureDetector(
       onPanUpdate: (details) {
         setState(() {
           final fallbackLeft =
@@ -1085,7 +1096,14 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                 pillButton(
                   icon: Icons.chat_bubble_outline_rounded,
                   label: '消息',
-                  onTap: () => onPressedTextChat(widget.id),
+                  onTap: () {
+                    onPressedTextChat(widget.id);
+                    Timer(const Duration(milliseconds: 120), () {
+                      if (mounted) {
+                        gFFI.canvasModel.resetOffset();
+                      }
+                    });
+                  },
                 ),
                 pillButton(
                   icon: Icons.more_horiz_rounded,
@@ -1123,6 +1141,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
           ),
         ),
       ),
+    ),
     );
 
     if (hasCustomExpandedPos) {
@@ -1267,6 +1286,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   }
 
   bool get showCursorPaint =>
+      !(isIOS && inputModel.isPhysicalMouse.value) &&
       !gFFI.ffiModel.isPeerAndroid &&
       !gFFI.canvasModel.cursorEmbedded &&
       !gFFI.inputModel.relativeMouseMode.value;
