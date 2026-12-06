@@ -1110,7 +1110,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                   label: '更多',
                   onTap: () {
                     setState(() => _showEdit = false);
-                    showActions(widget.id);
+                    _showVelaQuickActionsSheet(widget.id);
                   },
                 ),
                 const SizedBox(width: 4),
@@ -1412,6 +1412,320 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
         onPressed: () => gFFI.inputModel.onMobilePower(),
       ),
     ];
+  }
+
+  Future<void> _showVelaQuickActionsSheet(String id) async {
+    final p = VelaPalette.of(context);
+    bool showMonitor = await bind.sessionGetToggleOption(
+        sessionId: sessionId, arg: kOptionShowQualityMonitor);
+    bool lockAfterEnd = await bind.sessionGetToggleOption(
+        sessionId: sessionId, arg: kOptionLockAfterSessionEnd);
+
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      barrierColor: Colors.black38,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            Widget actionTile({
+              required IconData icon,
+              required String label,
+              required VoidCallback onTap,
+              Color? iconColor,
+            }) {
+              return InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  onTap();
+                },
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: p.bgMain,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: p.borderHairline, width: 1),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(icon, size: 22, color: iconColor ?? p.accentBlue),
+                      const SizedBox(height: 6),
+                      Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: p.textPrimary,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }
+
+            return Dialog(
+              backgroundColor: Colors.transparent,
+              insetPadding: const EdgeInsets.all(24),
+              child: Container(
+                width: 420,
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: p.cardBg,
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: p.borderMedium, width: 1),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Color(0x55000000),
+                      blurRadius: 28,
+                      offset: Offset(0, 12),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(Icons.bolt_rounded,
+                            color: p.accentBlue, size: 18),
+                        const SizedBox(width: 6),
+                        Text(
+                          '快捷控制与状态面板',
+                          style: TextStyle(
+                            color: p.textPrimary,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const Spacer(),
+                        InkWell(
+                          borderRadius: BorderRadius.circular(8),
+                          onTap: () {
+                            Navigator.of(ctx).pop();
+                            handleOsPasswordEditIcon(
+                                sessionId, gFFI.dialogManager);
+                          },
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 4),
+                            child: Text(
+                              '修改解锁密码',
+                              style: TextStyle(
+                                color: p.accentBlue,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    GridView.count(
+                      crossAxisCount: 3,
+                      shrinkWrap: true,
+                      mainAxisSpacing: 10,
+                      crossAxisSpacing: 10,
+                      childAspectRatio: 1.38,
+                      physics: const NeverScrollableScrollPhysics(),
+                      children: [
+                        actionTile(
+                          icon: Icons.lock_outline_rounded,
+                          label: '一键锁屏',
+                          onTap: () =>
+                              bind.sessionLockScreen(sessionId: sessionId),
+                        ),
+                        actionTile(
+                          icon: Icons.key_rounded,
+                          label: '输密码解锁',
+                          onTap: () => handleOsPasswordAction(
+                              sessionId, gFFI.dialogManager),
+                        ),
+                        actionTile(
+                          icon: Icons.security_rounded,
+                          label: 'Ctrl+Alt+Del',
+                          onTap: () =>
+                              bind.sessionCtrlAltDel(sessionId: sessionId),
+                        ),
+                        actionTile(
+                          icon: Icons.monitor_heart_outlined,
+                          label: '任务管理器',
+                          onTap: () => bind.sessionInputKey(
+                            sessionId: sessionId,
+                            name: 'Escape',
+                            down: false,
+                            press: true,
+                            alt: false,
+                            ctrl: true,
+                            shift: true,
+                            command: false,
+                          ),
+                        ),
+                        actionTile(
+                          icon: Icons.desktop_windows_outlined,
+                          label: '显示桌面',
+                          onTap: () => bind.sessionInputKey(
+                            sessionId: sessionId,
+                            name: 'd',
+                            down: false,
+                            press: true,
+                            alt: false,
+                            ctrl: false,
+                            shift: false,
+                            command: true,
+                          ),
+                        ),
+                        actionTile(
+                          icon: Icons.keyboard_alt_outlined,
+                          label: '剪贴板键入',
+                          onTap: () async {
+                            final data =
+                                await Clipboard.getData(Clipboard.kTextPlain);
+                            final text = data?.text ?? '';
+                            if (text.isNotEmpty) {
+                              bind.sessionInputString(
+                                  sessionId: sessionId, value: text);
+                              showToast('已以键盘方式键入剪贴板内容');
+                            } else {
+                              showToast('剪贴板为空');
+                            }
+                          },
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    Container(
+                      decoration: BoxDecoration(
+                        color: p.bgMain,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: p.borderHairline),
+                      ),
+                      child: Column(
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 6),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    '实时性能监测条 (FPS / 延迟 / 编码)',
+                                    style: TextStyle(
+                                      color: p.textPrimary,
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ),
+                                Switch.adaptive(
+                                  value: showMonitor,
+                                  activeColor: p.accentBlue,
+                                  onChanged: (v) async {
+                                    await bind.sessionToggleOption(
+                                        sessionId: sessionId,
+                                        value: kOptionShowQualityMonitor);
+                                    gFFI.qualityMonitorModel
+                                        .checkShowQualityMonitor(sessionId);
+                                    setSheetState(() => showMonitor = v);
+                                  },
+                                ),
+                              ],
+                            ),
+                          ),
+                          Divider(height: 1, color: p.borderHairline),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 12, vertical: 6),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    '本次断开远控后自动锁屏',
+                                    style: TextStyle(
+                                      color: p.textPrimary,
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ),
+                                Switch.adaptive(
+                                  value: lockAfterEnd,
+                                  activeColor: p.accentBlue,
+                                  onChanged: (v) async {
+                                    await bind.sessionToggleOption(
+                                        sessionId: sessionId,
+                                        value: kOptionLockAfterSessionEnd);
+                                    setSheetState(() => lockAfterEnd = v);
+                                  },
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: p.dangerRed,
+                              side: BorderSide(color: p.borderHairline),
+                              padding: const EdgeInsets.symmetric(vertical: 10),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                            ),
+                            icon: const Icon(Icons.restart_alt_rounded,
+                                size: 16),
+                            label: const Text('重启电脑',
+                                style: TextStyle(fontSize: 12.5)),
+                            onPressed: () {
+                              Navigator.of(ctx).pop();
+                              showRestartRemoteDevice(gFFI.ffiModel.pi, id,
+                                  sessionId, gFFI.dialogManager);
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: p.subtleChipBg,
+                              foregroundColor: p.textPrimary,
+                              elevation: 0,
+                              padding: const EdgeInsets.symmetric(vertical: 10),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                            ),
+                            icon: const Icon(Icons.tune_rounded, size: 16),
+                            label: const Text('全部原生选项',
+                                style: TextStyle(fontSize: 12.5)),
+                            onPressed: () {
+                              Navigator.of(ctx).pop();
+                              showActions(id);
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
   }
 
   void showActions(String id) async {

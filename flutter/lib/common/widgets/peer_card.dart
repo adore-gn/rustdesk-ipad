@@ -740,6 +740,7 @@ abstract class BasePeerCard extends StatelessWidget {
     // menuItems.add(await _openNewConnInOptAction(peer.id));
     if (!isWeb) {
       menuItems.add(await _forceAlwaysRelayAction(peer.id));
+      menuItems.add(_osAutoUnlockAction(context, peer.id));
     }
     return menuItems;
   }
@@ -918,14 +919,178 @@ abstract class BasePeerCard extends StatelessWidget {
   }
 
   @protected
+  MenuEntryBase<String> _osAutoUnlockAction(BuildContext context, String id) {
+    final hasPwd =
+        bind.mainGetPeerOptionSync(id: id, key: 'os-password').isNotEmpty;
+    final autoOn =
+        bind.mainGetPeerOptionSync(id: id, key: 'auto-login') == 'Y';
+    final label = hasPwd
+        ? (autoOn ? '自动解锁密码（已开启）' : '自动解锁密码（已保存）')
+        : '配置自动解锁密码';
+    return MenuEntryButton<String>(
+      childBuilder: (TextStyle? style) => Text(label, style: style),
+      proc: () => _showOsAutoUnlockDialog(context, id),
+      padding: menuPadding,
+      dismissOnClicked: true,
+    );
+  }
+
+  Future<void> _showOsAutoUnlockDialog(BuildContext context, String id) async {
+    final p = VelaPalette.of(context);
+    final savedPwd = bind.mainGetPeerOptionSync(id: id, key: 'os-password');
+    bool autoLogin =
+        bind.mainGetPeerOptionSync(id: id, key: 'auto-login') == 'Y' ||
+            savedPwd.isEmpty;
+    bool obscure = true;
+    final ctrl = TextEditingController(text: savedPwd);
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setLocalState) {
+            return AlertDialog(
+              backgroundColor: p.cardBg,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+                side: BorderSide(color: p.borderMedium, width: 1),
+              ),
+              title: Row(
+                children: [
+                  Icon(Icons.lock_open_rounded, color: p.accentBlue, size: 20),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Windows 锁屏自动解锁密码',
+                      style: TextStyle(
+                        color: p.textPrimary,
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              content: SizedBox(
+                width: 340,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '提前保存该电脑的 Windows 登录密码或 PIN，远控连上锁屏界面时会自动输入并解锁进入桌面（仅加密保存在本地）。',
+                      style: TextStyle(color: p.textMuted, fontSize: 12),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: ctrl,
+                      obscureText: obscure,
+                      style: TextStyle(color: p.textPrimary, fontSize: 14),
+                      decoration: InputDecoration(
+                        hintText: '输入电脑开机密码 / PIN（留空则清除）',
+                        hintStyle: TextStyle(color: p.textMuted, fontSize: 12.5),
+                        filled: true,
+                        fillColor: p.bgMain,
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 11),
+                        suffixIcon: IconButton(
+                          icon: Icon(
+                            obscure
+                                ? Icons.visibility_off_outlined
+                                : Icons.visibility_outlined,
+                            size: 18,
+                            color: p.textSecondary,
+                          ),
+                          onPressed: () =>
+                              setLocalState(() => obscure = !obscure),
+                        ),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          borderSide: BorderSide(color: p.borderHairline),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          borderSide: BorderSide(color: p.borderHairline),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          borderSide: BorderSide(color: p.accentBlue),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '连接时自动输入解锁锁屏',
+                            style: TextStyle(
+                              color: p.textPrimary,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                        Switch.adaptive(
+                          value: autoLogin,
+                          activeColor: p.accentBlue,
+                          onChanged: (v) =>
+                              setLocalState(() => autoLogin = v),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: Text('取消', style: TextStyle(color: p.textSecondary)),
+                ),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: p.accentBlue,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(9),
+                    ),
+                  ),
+                  onPressed: () async {
+                    final pwd = ctrl.text.trim();
+                    await bind.mainSetPeerOption(
+                        id: id, key: 'os-password', value: pwd);
+                    await bind.mainSetPeerOption(
+                        id: id,
+                        key: 'auto-login',
+                        value: (pwd.isNotEmpty && autoLogin) ? 'Y' : '');
+                    if (ctx.mounted) Navigator.of(ctx).pop();
+                    showToast(pwd.isEmpty
+                        ? '已清除保存的系统解锁密码'
+                        : (autoLogin ? '已保存，连接锁屏时将自动解锁' : '已保存系统解锁密码'));
+                  },
+                  child: const Text('保存'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+    ctrl.dispose();
+  }
+
+  @protected
   MenuEntryBase<String> _wolAction(String id) {
     return MenuEntryButton<String>(
       childBuilder: (TextStyle? style) => Text(
-        translate('WOL'),
+        '局域网唤醒开机 (WOL)',
         style: style,
       ),
       proc: () {
         bind.mainWol(id: id);
+        showToast('已发送局域网唤醒魔术包 (WOL)');
       },
       padding: menuPadding,
       dismissOnClicked: true,
@@ -1221,6 +1386,7 @@ class RecentPeerCard extends BasePeerCard {
 
     final menuItems = await _buildConnectionMenuItems(context);
     menuItems.add(MenuEntryDivider());
+    menuItems.add(_wolAction(peer.id));
     if (isWindows) {
       menuItems.add(_createShortCutAction(peer.id));
     }
@@ -1264,6 +1430,7 @@ class FavoritePeerCard extends BasePeerCard {
       BuildContext context) async {
     final menuItems = await _buildConnectionMenuItems(context);
     menuItems.add(MenuEntryDivider());
+    menuItems.add(_wolAction(peer.id));
     if (isWindows) {
       menuItems.add(_createShortCutAction(peer.id));
     }
@@ -1344,6 +1511,7 @@ class AddressBookPeerCard extends BasePeerCard {
       BuildContext context) async {
     final menuItems = await _buildConnectionMenuItems(context);
     menuItems.add(MenuEntryDivider());
+    menuItems.add(_wolAction(peer.id));
     if (isWindows) {
       menuItems.add(_createShortCutAction(peer.id));
     }

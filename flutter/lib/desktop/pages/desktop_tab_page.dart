@@ -236,13 +236,13 @@ class _DesktopTabPageState extends State<DesktopTabPage> with WindowListener {
               ),
             ),
           ),
-          _winCaptionBtn(
+          _VelaWinCaptionButton(
             p: p,
             icon: Icons.remove_rounded,
             onTap: () => windowManager.minimize(),
           ),
           Obx(
-            () => _winCaptionBtn(
+            () => _VelaWinCaptionButton(
               p: p,
               icon: stateGlobal.isMaximized.isTrue
                   ? Icons.filter_none_rounded
@@ -257,7 +257,7 @@ class _DesktopTabPageState extends State<DesktopTabPage> with WindowListener {
               },
             ),
           ),
-          _winCaptionBtn(
+          _VelaWinCaptionButton(
             p: p,
             icon: Icons.close_rounded,
             isClose: true,
@@ -271,35 +271,55 @@ class _DesktopTabPageState extends State<DesktopTabPage> with WindowListener {
       ),
     );
   }
+}
 
-  Widget _winCaptionBtn({
-    required VelaPalette p,
-    required IconData icon,
-    required VoidCallback onTap,
-    double size = 16,
-    bool isClose = false,
-  }) {
-    final hovering = false.obs;
+class _VelaWinCaptionButton extends StatefulWidget {
+  final VelaPalette p;
+  final IconData icon;
+  final VoidCallback onTap;
+  final double size;
+  final bool isClose;
+
+  const _VelaWinCaptionButton({
+    required this.p,
+    required this.icon,
+    required this.onTap,
+    this.size = 16,
+    this.isClose = false,
+  });
+
+  @override
+  State<_VelaWinCaptionButton> createState() => _VelaWinCaptionButtonState();
+}
+
+class _VelaWinCaptionButtonState extends State<_VelaWinCaptionButton> {
+  bool _hovering = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = _hovering
+        ? (widget.isClose ? const Color(0xFFE81123) : widget.p.subtleChipBg)
+        : Colors.transparent;
+    final fg = (_hovering && widget.isClose)
+        ? Colors.white
+        : widget.p.textSecondary;
     return MouseRegion(
-      onEnter: (_) => hovering.value = true,
-      onExit: (_) => hovering.value = false,
-      child: SizedBox(
-        width: 44,
-        height: 36,
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            hoverColor: isClose ? const Color(0xFFE81123) : p.subtleChipBg,
-            onTap: onTap,
-            child: Obx(
-              () => Icon(
-                icon,
-                size: size,
-                color: (isClose && hovering.value)
-                    ? Colors.white
-                    : p.textSecondary,
-              ),
-            ),
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovering = true),
+      onExit: (_) => setState(() => _hovering = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 120),
+          width: 44,
+          height: 36,
+          color: bg,
+          alignment: Alignment.center,
+          child: Icon(
+            widget.icon,
+            size: widget.size,
+            color: fg,
           ),
         ),
       ),

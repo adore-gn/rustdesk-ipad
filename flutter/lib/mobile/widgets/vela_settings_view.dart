@@ -38,6 +38,7 @@ class _VelaSettingsViewState extends State<VelaSettingsView> {
 
   // General & Appearance
   late ThemeMode _themeMode;
+  bool _winAutoStart = true;
   bool _enableClipboard = true;
   bool _syncClipboardBetweenSessions = false;
   bool _enableUnicodeInput = false;
@@ -103,6 +104,43 @@ class _VelaSettingsViewState extends State<VelaSettingsView> {
   void initState() {
     super.initState();
     _loadOptions();
+    if (isWindows) {
+      _loadWinAutoStart();
+    }
+  }
+
+  Future<void> _loadWinAutoStart() async {
+    try {
+      final res = await Process.run('sc', ['qc', 'RustDesk']);
+      if (res.exitCode == 0) {
+        final out = res.stdout.toString();
+        final isAuto = out.contains('AUTO_START');
+        if (mounted && _winAutoStart != isAuto) {
+          setState(() => _winAutoStart = isAuto);
+        }
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _setWinAutoStart(bool enable) async {
+    final mode = enable ? 'auto' : 'demand';
+    try {
+      var res = await Process.run('sc', ['config', 'RustDesk', 'start=', mode]);
+      if (res.exitCode != 0) {
+        // Request UAC elevation when running as standard user
+        res = await Process.run('powershell', [
+          '-NoProfile',
+          '-WindowStyle',
+          'Hidden',
+          '-Command',
+          "Start-Process sc.exe -ArgumentList 'config RustDesk start= $mode' -Verb RunAs -Wait",
+        ]);
+      }
+      await _loadWinAutoStart();
+      showToast(_winAutoStart ? '已开启开机自启动（后台系统服务）' : '已切换为手动启动');
+    } catch (_) {
+      showToast('修改开机自启动失败，请确认已授权管理员权限');
+    }
   }
 
   @override
@@ -510,6 +548,16 @@ class _VelaSettingsViewState extends State<VelaSettingsView> {
           ),
           Divider(height: 1, color: p.borderHairline),
           _buildLanguageRow(p),
+          if (isWindows) ...[
+            Divider(height: 1, color: p.borderHairline),
+            _buildSwitchRow(
+              p: p,
+              title: '开机自动启动（后台系统服务）',
+              subtitle: '开机自动在后台静默运行，电脑处于锁屏界面也可被 iPad 远程连接',
+              value: _winAutoStart,
+              onChanged: (v) => _setWinAutoStart(v),
+            ),
+          ],
         ],
       ),
       if (!bind.isDisableAccount()) ...[
@@ -1474,7 +1522,41 @@ class _VelaSettingsViewState extends State<VelaSettingsView> {
         ? true
         : (_accessMode == 'view' ? false : null);
 
+    final lockAfterEnd =
+        getOtherDefaultSettingOption(kOptionLockAfterSessionEnd) == 'Y';
+    final autoPrivacy = getOtherDefaultSettingOption(kOptionPrivacyMode) == 'Y';
+
     return [
+      _buildGroupCard(
+        p: p,
+        header: '无人值守防窥与自动锁屏',
+        children: [
+          _buildSwitchRow(
+            p: p,
+            title: '断开远控后自动锁定电脑屏幕',
+            subtitle: '远程会话结束时自动触发 Windows 锁屏，保护桌面隐私',
+            value: lockAfterEnd,
+            onChanged: (v) async {
+              await setOtherDefaultSettingOption(
+                  kOptionLockAfterSessionEnd, v ? 'Y' : defaultOptionNo);
+              if (mounted) setState(() {});
+            },
+          ),
+          Divider(height: 1, color: p.borderHairline),
+          _buildSwitchRow(
+            p: p,
+            title: '连接成功后默认自动开启隐私屏',
+            subtitle: '每次连上电脑自动触发黑屏防窥（无需每次手动点击工具栏）',
+            value: autoPrivacy,
+            onChanged: (v) async {
+              await setOtherDefaultSettingOption(
+                  kOptionPrivacyMode, v ? 'Y' : defaultOptionNo);
+              if (mounted) setState(() {});
+            },
+          ),
+        ],
+      ),
+      const SizedBox(height: 16),
       if (isWindows) ...[
         ChangeNotifierProvider.value(
           value: gFFI.serverModel,
