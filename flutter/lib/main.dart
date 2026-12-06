@@ -289,7 +289,8 @@ void runConnectionManagerScreen() async {
     const DesktopServerPage(),
     MyTheme.currentThemeMode(),
   );
-  final hide = await bind.cmGetConfig(name: "hide_cm") == 'true';
+  final hide =
+      isWindows ? true : (await bind.cmGetConfig(name: "hide_cm") == 'true');
   gFFI.serverModel.hideCm = hide;
   if (hide) {
     await hideCmWindow(isStartup: true);
@@ -320,7 +321,11 @@ showCmWindow({bool isStartup = false}) async {
     _isCmReadyToShow = true;
   } else if (_isCmReadyToShow) {
     if (await windowManager.getOpacity() != 1) {
+      if (isWindows) {
+        await windowManager.setSkipTaskbar(false);
+      }
       await windowManager.setOpacity(1);
+      await windowManager.show();
       await windowManager.focus();
       await windowManager.minimize(); //needed
       await windowManager.setSizeAlignment(
@@ -337,6 +342,9 @@ hideCmWindow({bool isStartup = false}) async {
     windowManager.setOpacity(0);
     await windowManager.waitUntilReadyToShow(windowOptions, null);
     bind.mainHideDock();
+    if (isWindows) {
+      await windowManager.setSkipTaskbar(true);
+    }
     await windowManager.minimize();
     await windowManager.hide();
     _isCmReadyToShow = true;
@@ -344,6 +352,9 @@ hideCmWindow({bool isStartup = false}) async {
     if (await windowManager.getOpacity() != 0) {
       await windowManager.setOpacity(0);
       bind.mainHideDock();
+      if (isWindows) {
+        await windowManager.setSkipTaskbar(true);
+      }
       await windowManager.minimize();
       await windowManager.hide();
     }

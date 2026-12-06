@@ -54,15 +54,6 @@ class _DesktopServerPageState extends State<DesktopServerPage>
   void initState() {
     windowManager.addListener(this);
     super.initState();
-    if (isWindows) {
-      // Auto-minimize incoming connection popup to background on Windows so it
-      // doesn't cover the desktop; user can reopen it from the taskbar anytime.
-      Future.delayed(const Duration(milliseconds: 350), () {
-        if (mounted) {
-          windowManager.minimize();
-        }
-      });
-    }
   }
 
   @override
@@ -126,12 +117,15 @@ class _DesktopServerPageState extends State<DesktopServerPage>
                                 borderRadius: BorderRadius.circular(10),
                               ),
                             ),
-                            onPressed: () => windowManager.minimize(),
+                            onPressed: () async {
+                              await windowManager.setSkipTaskbar(true);
+                              await windowManager.hide();
+                            },
                             icon: const Icon(
                                 Icons.visibility_off_outlined,
                                 size: 15),
                             label: const Text(
-                              '隐藏到后台（不断开连接）',
+                              '隐藏到托盘（不断开连接）',
                               style: TextStyle(fontSize: 12),
                             ),
                           ),

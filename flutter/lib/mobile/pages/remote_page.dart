@@ -111,7 +111,12 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   // Built-in iPad auto-fit resolution state
   Worker? _autoFitResolutionWorker;
   Timer? _autoFitRetryTimer;
+  Timer? _resolutionMaskFallbackTimer;
+  Timer? _resolutionMaskClearTimer;
   bool _autoFitApplied = false;
+  bool _isSwitchingResolution = false;
+  int? _targetAutoFitWidth;
+  int? _targetAutoFitHeight;
   int? _autoFitDisplay;
   int? _autoFitOrigWidth;
   int? _autoFitOrigHeight;
@@ -198,6 +203,37 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     if (gFFI.ffiModel.pi.isSet.value) {
       _initWaylandKeyboardGateIfNeeded();
     }
+    gFFI.ffiModel.addListener(_onFfiModelChangedForAutoFit);
+  }
+
+  void _onFfiModelChangedForAutoFit() {
+    if (!mounted || !_isSwitchingResolution) return;
+    final targetW = _targetAutoFitWidth;
+    final targetH = _targetAutoFitHeight;
+    if (targetW == null || targetH == null) return;
+    final pi = gFFI.ffiModel.pi;
+    final display = pi.tryGetDisplayIfNotAllDisplay(display: pi.currentDisplay);
+    if (display != null &&
+        display.width == targetW &&
+        display.height == targetH &&
+        _resolutionMaskClearTimer == null) {
+      // Wait briefly for the first crisp I-frame at the new resolution before fading out.
+      _resolutionMaskClearTimer =
+          Timer(const Duration(milliseconds: 350), _finishResolutionSwitchOverlay);
+    }
+  }
+
+  void _finishResolutionSwitchOverlay() {
+    _resolutionMaskFallbackTimer?.cancel();
+    _resolutionMaskFallbackTimer = null;
+    _resolutionMaskClearTimer?.cancel();
+    _resolutionMaskClearTimer = null;
+    if (!mounted) return;
+    gFFI.canvasModel.updateViewStyle();
+    gFFI.canvasModel.resetOffset();
+    if (_isSwitchingResolution) {
+      setState(() => _isSwitchingResolution = false);
+    }
   }
 
   void _scheduleAutoFitIpadResolution() {
@@ -205,7 +241,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     _autoFitRetryTimer?.cancel();
     // Wait briefly after the first frame is rendered so DXGI capture is stable
     // before switching remote resolution.
-    _autoFitRetryTimer = Timer(const Duration(milliseconds: 600), () {
+    _autoFitRetryTimer = Timer(const Duration(milliseconds: 200), () {
       if (mounted && !_autoFitApplied) {
         _tryAutoFitIpadResolution();
       }
@@ -263,6 +299,16 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       _autoFitDisplay = pi.currentDisplay;
       _autoFitOrigWidth = maxW;
       _autoFitOrigHeight = maxH;
+      _targetAutoFitWidth = best.width;
+      _targetAutoFitHeight = best.height;
+      if (mounted) {
+        setState(() => _isSwitchingResolution = true);
+      }
+      _resolutionMaskFallbackTimer?.cancel();
+      _resolutionMaskClearTimer?.cancel();
+      _resolutionMaskClearTimer = null;
+      _resolutionMaskFallbackTimer = Timer(
+          const Duration(milliseconds: 2200), _finishResolutionSwitchOverlay);
       debugPrint(
           '[iPad AutoFit] Switching remote display ${pi.currentDisplay} from '
           '${display.width}x${display.height} (orig ${maxW}x$maxH) to '
@@ -273,12 +319,6 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
         width: best.width,
         height: best.height,
       );
-      Timer(const Duration(milliseconds: 700), () {
-        if (mounted) {
-          gFFI.canvasModel.updateViewStyle();
-          gFFI.canvasModel.resetOffset();
-        }
-      });
     }
   }
 
@@ -310,7 +350,10 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     // Restore original remote resolution before closing the session.
     _restoreAutoFitResolutionIfNeeded();
+    gFFI.ffiModel.removeListener(_onFfiModelChangedForAutoFit);
     _autoFitRetryTimer?.cancel();
+    _resolutionMaskFallbackTimer?.cancel();
+    _resolutionMaskClearTimer?.cancel();
     _autoFitResolutionWorker?.dispose();
     // Close the session up-front. `gFFI.close()` below only calls `sessionClose`
     // after several awaits (canvas save, image update, the `enable_soft_keyboard`
@@ -621,7 +664,6 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
 
     return WillPopScope(
       onWillPop: () async {
-        _restoreAutoFitResolutionIfNeeded();
         clientClose(sessionId, gFFI);
         return false;
       },
@@ -716,6 +758,8 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                                 ),
                         ),
                       ),
+                      if (useIpadOverlayBar)
+                        _buildResolutionSwitchOverlay(context),
                       if (useIpadOverlayBar &&
                           gFFI.ffiModel.pi.isSet.isTrue &&
                           gFFI.ffiModel.pi.displays.isNotEmpty)
@@ -727,6 +771,52 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
               ],
             )),
           )),
+    );
+  }
+
+  Widget _buildResolutionSwitchOverlay(BuildContext context) {
+    final p = VelaPalette.of(context);
+    return Positioned.fill(
+      child: IgnorePointer(
+        ignoring: !_isSwitchingResolution,
+        child: AnimatedOpacity(
+          opacity: _isSwitchingResolution ? 1.0 : 0.0,
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOut,
+          child: Container(
+            color: p.bgMain,
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const VelaLogoMark(size: 56),
+                  const SizedBox(height: 16),
+                  Text(
+                    '正在适配 iPad 画面分辨率...',
+                    style: TextStyle(
+                      color: p.textPrimary,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: 140,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(4),
+                      child: LinearProgressIndicator(
+                        minHeight: 3,
+                        backgroundColor: p.borderHairline,
+                        valueColor: AlwaysStoppedAnimation<Color>(p.accentBlue),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -1001,7 +1091,6 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                   label: '断开',
                   danger: true,
                   onTap: () {
-                    _restoreAutoFitResolutionIfNeeded();
                     clientClose(sessionId, gFFI);
                   },
                 ),
@@ -1417,10 +1506,10 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   Future<void> _showVelaQuickActionsSheet(String id) async {
     final p = VelaPalette.of(context);
     bool showMonitor = (await bind.sessionGetToggleOption(
-            sessionId: sessionId, arg: kOptionShowQualityMonitor)) ??
+            sessionId: sessionId, arg: 'show-quality-monitor')) ??
         false;
     bool lockAfterEnd = (await bind.sessionGetToggleOption(
-            sessionId: sessionId, arg: kOptionLockAfterSessionEnd)) ??
+            sessionId: sessionId, arg: 'lock-after-session-end')) ??
         false;
 
     if (!mounted) return;
@@ -1563,7 +1652,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                           label: '任务管理器',
                           onTap: () => bind.sessionInputKey(
                             sessionId: sessionId,
-                            name: 'Escape',
+                            name: 'VK_ESCAPE',
                             down: false,
                             press: true,
                             alt: false,
@@ -1634,7 +1723,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                                   onChanged: (v) async {
                                     await bind.sessionToggleOption(
                                         sessionId: sessionId,
-                                        value: kOptionShowQualityMonitor);
+                                        value: 'show-quality-monitor');
                                     gFFI.qualityMonitorModel
                                         .checkShowQualityMonitor(sessionId);
                                     setSheetState(() => showMonitor = v);
@@ -1665,7 +1754,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                                   onChanged: (v) async {
                                     await bind.sessionToggleOption(
                                         sessionId: sessionId,
-                                        value: kOptionLockAfterSessionEnd);
+                                        value: 'lock-after-session-end');
                                     setSheetState(() => lockAfterEnd = v);
                                   },
                                 ),
