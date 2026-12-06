@@ -1416,10 +1416,12 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
 
   Future<void> _showVelaQuickActionsSheet(String id) async {
     final p = VelaPalette.of(context);
-    bool showMonitor = await bind.sessionGetToggleOption(
-        sessionId: sessionId, arg: kOptionShowQualityMonitor);
-    bool lockAfterEnd = await bind.sessionGetToggleOption(
-        sessionId: sessionId, arg: kOptionLockAfterSessionEnd);
+    bool showMonitor = (await bind.sessionGetToggleOption(
+            sessionId: sessionId, arg: kOptionShowQualityMonitor)) ??
+        false;
+    bool lockAfterEnd = (await bind.sessionGetToggleOption(
+            sessionId: sessionId, arg: kOptionLockAfterSessionEnd)) ??
+        false;
 
     if (!mounted) return;
     await showDialog<void>(
@@ -1469,25 +1471,27 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
               );
             }
 
-            return Dialog(
-              backgroundColor: Colors.transparent,
-              insetPadding: const EdgeInsets.all(24),
-              child: Container(
-                width: 420,
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: p.cardBg,
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: p.borderMedium, width: 1),
-                  boxShadow: const [
-                    BoxShadow(
-                      color: Color(0x55000000),
-                      blurRadius: 28,
-                      offset: Offset(0, 12),
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Material(
+                  color: Colors.transparent,
+                  child: Container(
+                    width: 420,
+                    padding: const EdgeInsets.all(18),
+                    decoration: BoxDecoration(
+                      color: p.cardBg,
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: p.borderMedium, width: 1),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x55000000),
+                          blurRadius: 28,
+                          offset: Offset(0, 12),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
-                child: Column(
+                    child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -1719,6 +1723,8 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                       ],
                     ),
                   ],
+                ),
+              ),
                 ),
               ),
             );
