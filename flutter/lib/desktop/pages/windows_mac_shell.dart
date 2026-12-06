@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common/formatter/id_formatter.dart';
 import 'package:flutter_hbb/common/widgets/address_book.dart';
 import 'package:flutter_hbb/common/widgets/peers_view.dart';
+import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/desktop/pages/desktop_setting_page.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/models/server_model.dart';
@@ -53,11 +55,28 @@ class _WindowsMacShellState extends State<WindowsMacShell> {
       Get.put<IDTextEditingController>(_idController);
     }
     _loadInitialInfo();
+    _pollServiceStatus();
     _svcStatusTimer = Timer.periodic(const Duration(seconds: 2), (_) {
+      _pollServiceStatus();
+    });
+  }
+
+  Future<void> _pollServiceStatus() async {
+    try {
+      final raw = await bind.mainGetConnectStatus();
+      final status = jsonDecode(raw) as Map<String, dynamic>;
+      final statusNum = status['status_num'] as int? ?? -1;
+      if (statusNum == 1) {
+        stateGlobal.svcStatus.value = SvcStatus.ready;
+      } else if (statusNum == 0) {
+        stateGlobal.svcStatus.value = SvcStatus.connecting;
+      } else {
+        stateGlobal.svcStatus.value = SvcStatus.notReady;
+      }
       if (mounted) {
         setState(() {});
       }
-    });
+    } catch (_) {}
   }
 
   Future<void> _loadInitialInfo() async {
@@ -267,7 +286,8 @@ class _WindowsMacShellState extends State<WindowsMacShell> {
         final rawId = model.serverId.text.trim();
         final displayId = rawId.isEmpty ? '--- --- ---' : formatID(rawId);
         final passwd = model.serverPasswd.text.trim();
-        final isReady = stateGlobal.svcStatus.value == SvcStatus.ready;
+        final svcRunning = !mainGetBoolOptionSync(kOptionStopService);
+        final relayReady = stateGlobal.svcStatus.value == SvcStatus.ready;
 
         return Container(
           padding: const EdgeInsets.all(14),
@@ -368,35 +388,52 @@ class _WindowsMacShellState extends State<WindowsMacShell> {
                   ),
                 ],
               ),
-              const SizedBox(height: 10),
-              InkWell(
-                borderRadius: BorderRadius.circular(6),
-                onTap: isReady ? null : () => start_service(true),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 7,
-                      height: 7,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: isReady ? p.onlineGreen : p.warningOrange,
+              const SizedBox(height: 8),
+              Divider(color: p.borderHairline, height: 1),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  Container(
+                    width: 7,
+                    height: 7,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: svcRunning ? p.onlineGreen : p.offlineGray,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      svcRunning
+                          ? (relayReady ? '服务运行中 · 已就绪' : '服务运行中 (可直连)')
+                          : '服务已停止',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: svcRunning ? p.onlineGreen : p.textMuted,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
                       ),
                     ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        isReady ? '就绪，可连接' : '服务未运行 · 点击启动',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: isReady ? p.onlineGreen : p.warningOrange,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                        ),
+                  ),
+                  SizedBox(
+                    height: 24,
+                    child: Transform.scale(
+                      scale: 0.72,
+                      alignment: Alignment.centerRight,
+                      child: Switch(
+                        value: svcRunning,
+                        activeColor: p.onlineGreen,
+                        onChanged: (v) async {
+                          await start_service(v);
+                          await Future.delayed(
+                              const Duration(milliseconds: 250));
+                          if (mounted) setState(() {});
+                        },
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ],
           ),

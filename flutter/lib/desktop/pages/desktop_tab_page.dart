@@ -6,9 +6,9 @@ import 'package:flutter_hbb/desktop/pages/desktop_setting_page.dart';
 import 'package:flutter_hbb/desktop/widgets/tabbar_widget.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/models/state_model.dart';
+import 'package:flutter_hbb/utils/multi_window_manager.dart';
 import 'package:get/get.dart';
 import 'package:window_manager/window_manager.dart';
-// import 'package:flutter/services.dart';
 
 import '../../common/shared_state.dart';
 import '../../mobile/ipad_theme.dart';
@@ -38,7 +38,7 @@ class DesktopTabPage extends StatefulWidget {
   }
 }
 
-class _DesktopTabPageState extends State<DesktopTabPage> {
+class _DesktopTabPageState extends State<DesktopTabPage> with WindowListener {
   final tabController = DesktopTabController(tabType: DesktopTabType.main);
 
   _DesktopTabPageState() {
@@ -69,25 +69,90 @@ class _DesktopTabPageState extends State<DesktopTabPage> {
   @override
   void initState() {
     super.initState();
-    // HardwareKeyboard.instance.addHandler(_handleKeyEvent);
-  }
-
-  /*
-  bool _handleKeyEvent(KeyEvent event) {
-    if (!mouseIn && event is KeyDownEvent) {
-      print('key down: ${event.logicalKey}');
-      shouldBeBlocked(_block, canBeBlocked);
+    if (isWindows) {
+      windowManager.addListener(this);
+      Future.delayed(const Duration(milliseconds: 500), () {
+        windowManager.isMaximized().then((maximized) {
+          if (mounted && stateGlobal.isMaximized.value != maximized) {
+            setState(() => stateGlobal.setMaximized(maximized));
+          }
+        });
+      });
     }
-    return false; // allow it to propagate
   }
-  */
 
   @override
   void dispose() {
-    // HardwareKeyboard.instance.removeHandler(_handleKeyEvent);
+    if (isWindows) {
+      windowManager.removeListener(this);
+    }
     Get.delete<DesktopTabController>();
-
     super.dispose();
+  }
+
+  Future<void> _saveMainWindowFrame({bool? flush}) async {
+    try {
+      await saveWindowPosition(WindowType.Main, flush: flush);
+    } catch (e) {
+      debugPrint('Error saving window position: $e');
+    }
+  }
+
+  @override
+  void onWindowFocus() {
+    stateGlobal.isFocused.value = true;
+  }
+
+  @override
+  void onWindowBlur() {
+    stateGlobal.isFocused.value = false;
+  }
+
+  @override
+  void onWindowMinimize() {
+    stateGlobal.setMinimized(true);
+    stateGlobal.setMaximized(false);
+    super.onWindowMinimize();
+  }
+
+  @override
+  void onWindowMaximize() {
+    stateGlobal.setMinimized(false);
+    stateGlobal.setMaximized(true);
+    _saveMainWindowFrame();
+    if (mounted) setState(() {});
+    super.onWindowMaximize();
+  }
+
+  @override
+  void onWindowUnmaximize() {
+    stateGlobal.setMinimized(false);
+    stateGlobal.setMaximized(false);
+    _saveMainWindowFrame();
+    if (mounted) setState(() {});
+    super.onWindowUnmaximize();
+  }
+
+  @override
+  void onWindowMoved() {
+    _saveMainWindowFrame();
+    super.onWindowMoved();
+  }
+
+  @override
+  void onWindowResized() {
+    _saveMainWindowFrame();
+    super.onWindowResized();
+  }
+
+  @override
+  void onWindowClose() async {
+    await _saveMainWindowFrame(flush: true);
+    if (rustDeskWinManager.getActiveWindows().contains(kMainWindowId)) {
+      await rustDeskWinManager.unregisterActiveWindow(kMainWindowId);
+    }
+    await windowManager.hide();
+    super.onWindowClose();
   }
 
   @override
@@ -176,23 +241,31 @@ class _DesktopTabPageState extends State<DesktopTabPage> {
             icon: Icons.remove_rounded,
             onTap: () => windowManager.minimize(),
           ),
-          _winCaptionBtn(
-            p: p,
-            icon: Icons.crop_square_rounded,
-            size: 14,
-            onTap: () async {
-              if (await windowManager.isMaximized()) {
-                windowManager.unmaximize();
-              } else {
-                windowManager.maximize();
-              }
-            },
+          Obx(
+            () => _winCaptionBtn(
+              p: p,
+              icon: stateGlobal.isMaximized.isTrue
+                  ? Icons.filter_none_rounded
+                  : Icons.crop_square_rounded,
+              size: 14,
+              onTap: () async {
+                if (await windowManager.isMaximized()) {
+                  await windowManager.unmaximize();
+                } else {
+                  await windowManager.maximize();
+                }
+              },
+            ),
           ),
           _winCaptionBtn(
             p: p,
             icon: Icons.close_rounded,
             isClose: true,
-            onTap: () => windowManager.close(),
+            onTap: () {
+              Future.delayed(Duration.zero, () async {
+                await windowManager.close();
+              });
+            },
           ),
         ],
       ),
@@ -206,20 +279,27 @@ class _DesktopTabPageState extends State<DesktopTabPage> {
     double size = 16,
     bool isClose = false,
   }) {
-    return SizedBox(
-      width: 44,
-      height: 36,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          hoverColor: isClose
-              ? const Color(0xFFE81123)
-              : p.subtleChipBg,
-          onTap: onTap,
-          child: Icon(
-            icon,
-            size: size,
-            color: p.textSecondary,
+    final hovering = false.obs;
+    return MouseRegion(
+      onEnter: (_) => hovering.value = true,
+      onExit: (_) => hovering.value = false,
+      child: SizedBox(
+        width: 44,
+        height: 36,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            hoverColor: isClose ? const Color(0xFFE81123) : p.subtleChipBg,
+            onTap: onTap,
+            child: Obx(
+              () => Icon(
+                icon,
+                size: size,
+                color: (isClose && hovering.value)
+                    ? Colors.white
+                    : p.textSecondary,
+              ),
+            ),
           ),
         ),
       ),

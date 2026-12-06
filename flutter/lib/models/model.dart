@@ -2568,6 +2568,12 @@ class CanvasModel with ChangeNotifier {
     if (size.width == 0 || size.height == 0) {
       return;
     }
+    if (isIOS) {
+      final minScale = parent.target?.imageModel.minScale ?? 1.0;
+      if (_scale <= minScale * 1.05) {
+        return;
+      }
+    }
 
     // On mobile platforms, move the canvas with the cursor.
     final dw = getDisplayWidth() * _scale;

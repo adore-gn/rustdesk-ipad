@@ -1097,7 +1097,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                   icon: Icons.chat_bubble_outline_rounded,
                   label: '消息',
                   onTap: () {
-                    onPressedTextChat(widget.id);
+                    onPressedTextChat(widget.id, requestSoftKeyboard: false);
                     Timer(const Duration(milliseconds: 120), () {
                       if (mounted) {
                         gFFI.canvasModel.resetOffset();
