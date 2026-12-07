@@ -1,4 +1,5 @@
 name: Build Custom iPad IPA (Unsigned for SideStore)
+# Triggers on iOS/Flutter/VideoToolbox changes
 
 on:
   push:
