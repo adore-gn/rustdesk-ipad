@@ -142,6 +142,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    gFFI.imageModel.updateUserTextureRender();
     gFFI.ffiModel.updateEventListener(sessionId, widget.id);
     gFFI.start(
       widget.id,
@@ -363,6 +364,9 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     // "Connecting...". Dispatching it here makes teardown happen synchronously on
     // pop; the `sessionClose` in `gFFI.close()` becomes a no-op once removed.
     unawaited(bind.sessionClose(sessionId: sessionId));
+    if (isIOS) {
+      unawaited(gFFI.textureModel.onRemotePageDispose(true));
+    }
     // https://github.com/flutter/flutter/issues/64935
     super.dispose();
     gFFI.dialogManager.hideMobileActionsOverlay(store: false);
@@ -2227,6 +2231,34 @@ class ImagePaint extends StatelessWidget {
       }
     }
     final adjust = c.getAdjustY();
+    if (m.useTextureRender) {
+      final curDisplay = ffiModel.pi.currentDisplay;
+      final displayIdx = curDisplay == kAllDisplayValue ? 0 : curDisplay;
+      final display =
+          ffiModel.pi.tryGetDisplayIfNotAllDisplay(display: displayIdx);
+      final textureId = gFFI.textureModel.getTextureId(displayIdx);
+      if (display != null) {
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            Positioned(
+              left: c.x,
+              top: c.y + adjust,
+              width: display.width * s,
+              height: display.height * s,
+              child: Obx(() {
+                final tid = textureId.value;
+                if (tid == -1) return const SizedBox.shrink();
+                return Texture(
+                  textureId: tid,
+                  filterQuality: FilterQuality.low,
+                );
+              }),
+            ),
+          ],
+        );
+      }
+    }
     return CustomPaint(
       painter: ImagePainter(
           image: m.image, x: c.x / s, y: (c.y + adjust) / s, scale: s),

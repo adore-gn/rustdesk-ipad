@@ -2032,25 +2032,31 @@ class ImageModel with ChangeNotifier {
 
   // mobile only
   double get maxScale {
-    if (_image == null) return 1.5;
+    final rect = parent.target?.ffiModel.rect;
+    final w = _image?.width.toDouble() ?? rect?.width ?? 0;
+    final h = _image?.height.toDouble() ?? rect?.height ?? 0;
+    if (w <= 0 || h <= 0) return 1.5;
     final size = parent.target!.canvasModel.getSize();
-    final xscale = size.width / _image!.width;
-    final yscale = size.height / _image!.height;
+    final xscale = size.width / w;
+    final yscale = size.height / h;
     return max(1.5, max(xscale, yscale));
   }
 
   // mobile only
   double get minScale {
-    if (_image == null) return 1.5;
+    final rect = parent.target?.ffiModel.rect;
+    final w = _image?.width.toDouble() ?? rect?.width ?? 0;
+    final h = _image?.height.toDouble() ?? rect?.height ?? 0;
+    if (w <= 0 || h <= 0) return 1.5;
     final size = parent.target!.canvasModel.getSize();
-    final xscale = size.width / _image!.width;
-    final yscale = size.height / _image!.height;
+    final xscale = size.width / w;
+    final yscale = size.height / h;
     return min(xscale, yscale) / 1.5;
   }
 
   updateUserTextureRender() {
     final preValue = _useTextureRender;
-    _useTextureRender = isDesktop && bind.mainGetUseTextureRender();
+    _useTextureRender = (isDesktop || isIOS) && bind.mainGetUseTextureRender();
     if (preValue != _useTextureRender) {
       notifyListeners();
     }
@@ -4212,11 +4218,11 @@ class FFI {
       }
       ffiModel.pi.currentDisplay = display;
     }
-    if (isDesktop && connType == ConnType.defaultConn) {
+    if ((isDesktop || isIOS) && connType == ConnType.defaultConn) {
       textureModel.updateCurrentDisplay(display ?? 0);
     }
     // FIXME: separate cameras displays or shift all indices.
-    if (isDesktop && connType == ConnType.viewCamera) {
+    if ((isDesktop || isIOS) && connType == ConnType.viewCamera) {
       // FIXME: currently the default 0 is not used.
       textureModel.updateCurrentDisplay(display ?? 0);
     }

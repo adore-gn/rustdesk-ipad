@@ -9,6 +9,11 @@ on:
       - "flutter/lib/**"
       - "flutter/ios/**"
       - "flutter/assets/**"
+      - "flutter/plugins/**"
+      - "flutter/pubspec.yaml"
+      - "src/flutter.rs"
+      - "src/ui_interface.rs"
+      - "src/common.rs"
       - ".github/workflows/build-ipad-ipa.yml"
   workflow_dispatch:
 
@@ -103,7 +108,7 @@ jobs:
 
       - name: Get Flutter packages
         working-directory: flutter
-        run: flutter pub get --enforce-lockfile
+        run: flutter pub get
 
       - name: Build unsigned iOS archive & package IPA
         shell: bash
