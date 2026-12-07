@@ -4,11 +4,15 @@ use crate::{
     ui_session_interface::{io_loop, InvokeUiSession, Session},
 };
 use flutter_rust_bridge::StreamSink;
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use hbb_common::dlopen::{
     symbor::{Library, Symbol},
     Error as LibError,
 };
+#[cfg(target_os = "ios")]
+extern "C" {
+    fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
+}
 use hbb_common::{
     anyhow::anyhow, bail, config::LocalConfig, get_version_number, log,
     rendezvous_proto::ConnType, ResultType,
@@ -65,7 +69,7 @@ lazy_static::lazy_static! {
     pub static ref TEXTURE_RGBA_RENDERER_PLUGIN: Result<Library, LibError> = Library::open("libtexture_rgba_renderer_plugin.so");
 }
 
-#[cfg(any(target_os = "macos", target_os = "ios"))]
+#[cfg(target_os = "macos")]
 lazy_static::lazy_static! {
     pub static ref TEXTURE_RGBA_RENDERER_PLUGIN: Result<Library, LibError> = Library::open_self();
 }
@@ -312,15 +316,17 @@ struct DisplaySessionInfo {
 struct VideoRenderer {
     is_support_multi_ui_session: bool,
     map_display_sessions: Arc<RwLock<HashMap<usize, DisplaySessionInfo>>>,
-    #[cfg(not(target_os = "android"))]
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     on_rgba_func: Option<Symbol<'static, FlutterRgbaRendererPluginOnRgba>>,
+    #[cfg(target_os = "ios")]
+    on_rgba_func: Option<FlutterRgbaRendererPluginOnRgba>,
     #[cfg(feature = "vram")]
     on_texture_func: Option<Symbol<'static, FlutterGpuTextureRendererPluginCApiSetTexture>>,
 }
 
 impl Default for VideoRenderer {
     fn default() -> Self {
-        #[cfg(not(target_os = "android"))]
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         let on_rgba_func = match &*TEXTURE_RGBA_RENDERER_PLUGIN {
             Ok(lib) => {
                 let find_sym_res = unsafe {
@@ -337,6 +343,23 @@ impl Default for VideoRenderer {
             Err(e) => {
                 log::error!("Failed to load texture rgba renderer plugin, {e}");
                 None
+            }
+        };
+        #[cfg(target_os = "ios")]
+        let on_rgba_func = unsafe {
+            const RTLD_DEFAULT: *mut c_void = (-2isize) as *mut c_void;
+            let sym = dlsym(
+                RTLD_DEFAULT,
+                b"FlutterRgbaRendererPluginOnRgba\0".as_ptr() as *const c_char,
+            );
+            if sym.is_null() {
+                log::error!("Failed to find symbol FlutterRgbaRendererPluginOnRgba via dlsym");
+                None
+            } else {
+                Some(std::mem::transmute::<
+                    *mut c_void,
+                    FlutterRgbaRendererPluginOnRgba,
+                >(sym))
             }
         };
         #[cfg(feature = "vram")]
