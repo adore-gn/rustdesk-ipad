@@ -11,6 +11,10 @@ import CoreVideo
     public var textureId: Int64 = -1
     private var registry: FlutterTextureRegistry?
     private var data: CVPixelBuffer?
+    private var pixelBufferPool: CVPixelBufferPool?
+    private var poolWidth: Int = 0
+    private var poolHeight: Int = 0
+    private var poolAlign: Int = 0
     private var width: Int = 0
     private var height: Int = 0
     private let queue = DispatchQueue(label: "text_rgba_sync_queue")
@@ -43,20 +47,52 @@ import CoreVideo
         }
         var pixelBufferCopy: CVPixelBuffer?
         let align = stride_align > 0 ? stride_align : 64
-        let dict: [String: Any] = [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
-            kCVPixelBufferIOSurfacePropertiesKey as String: [:],
-            kCVPixelBufferMetalCompatibilityKey as String: true,
-            kCVPixelBufferBytesPerRowAlignmentKey as String: align
-        ]
-        let result = CVPixelBufferCreate(
-            kCFAllocatorDefault,
-            width,
-            height,
-            kCVPixelFormatType_32BGRA,
-            dict as CFDictionary,
-            &pixelBufferCopy
-        )
+        if pixelBufferPool == nil || poolWidth != width || poolHeight != height || poolAlign != align {
+            pixelBufferPool = nil
+            let poolAttrs: [String: Any] = [
+                kCVPixelBufferPoolMinimumBufferCountKey as String: 3
+            ]
+            let bufferAttrs: [String: Any] = [
+                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+                kCVPixelBufferWidthKey as String: width,
+                kCVPixelBufferHeightKey as String: height,
+                kCVPixelBufferIOSurfacePropertiesKey as String: [:],
+                kCVPixelBufferMetalCompatibilityKey as String: true,
+                kCVPixelBufferBytesPerRowAlignmentKey as String: align
+            ]
+            var newPool: CVPixelBufferPool?
+            if CVPixelBufferPoolCreate(
+                kCFAllocatorDefault,
+                poolAttrs as CFDictionary,
+                bufferAttrs as CFDictionary,
+                &newPool
+            ) == kCVReturnSuccess {
+                pixelBufferPool = newPool
+                poolWidth = width
+                poolHeight = height
+                poolAlign = align
+            }
+        }
+        var result: CVReturn = kCVReturnError
+        if let pool = pixelBufferPool {
+            result = CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &pixelBufferCopy)
+        }
+        if result != kCVReturnSuccess || pixelBufferCopy == nil {
+            let dict: [String: Any] = [
+                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+                kCVPixelBufferIOSurfacePropertiesKey as String: [:],
+                kCVPixelBufferMetalCompatibilityKey as String: true,
+                kCVPixelBufferBytesPerRowAlignmentKey as String: align
+            ]
+            result = CVPixelBufferCreate(
+                kCFAllocatorDefault,
+                width,
+                height,
+                kCVPixelFormatType_32BGRA,
+                dict as CFDictionary,
+                &pixelBufferCopy
+            )
+        }
         guard result == kCVReturnSuccess, let pb = pixelBufferCopy else {
             return false
         }

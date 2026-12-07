@@ -633,7 +633,18 @@ impl HwCodecConfig {
         }
         #[cfg(target_os = "ios")]
         {
-            HwCodecConfig::default()
+            let mut lock = CONFIG.lock().unwrap();
+            if let Some(c) = lock.clone() {
+                c
+            } else {
+                let c = HwCodecConfig {
+                    ram_decode: Decoder::available_decoders(),
+                    ..Default::default()
+                };
+                log::info!("iOS hwcodec ram_decode: {:?}", c.ram_decode);
+                *lock = Some(c.clone());
+                c
+            }
         }
     }
 
