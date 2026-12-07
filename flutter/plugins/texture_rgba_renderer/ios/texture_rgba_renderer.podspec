@@ -16,6 +16,7 @@ A Flutter plugin for rendering BGRA/RGBA buffers via CVPixelBuffer textures on i
   s.source           = { :path => '.' }
   s.source_files     = 'Classes/**/*'
   s.dependency 'Flutter'
+  s.frameworks       = 'VideoToolbox', 'CoreMedia', 'CoreVideo'
   s.platform         = :ios, '12.0'
   s.pod_target_xcconfig = {
     'DEFINES_MODULE' => 'YES',

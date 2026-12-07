@@ -637,8 +637,32 @@ impl HwCodecConfig {
             if let Some(c) = lock.clone() {
                 c
             } else {
+                let mut decoders = Vec::<CodecInfo>::new();
+                for (name, format) in [("h264", DataFormat::H264), ("hevc", DataFormat::H265)] {
+                    let ctx = DecodeContext {
+                        name: name.to_owned(),
+                        device_type: hwcodec::ffmpeg::AVHWDeviceType::AV_HWDEVICE_TYPE_VIDEOTOOLBOX,
+                        thread_count: 1,
+                    };
+                    if Decoder::new(ctx).is_ok() {
+                        decoders.push(CodecInfo {
+                            name: name.to_owned(),
+                            format,
+                            hwdevice: hwcodec::ffmpeg::AVHWDeviceType::AV_HWDEVICE_TYPE_VIDEOTOOLBOX,
+                            priority: 0,
+                            ..Default::default()
+                        });
+                    }
+                }
+                let soft = CodecInfo::soft();
+                if let Some(c) = soft.h264 {
+                    decoders.push(c);
+                }
+                if let Some(c) = soft.h265 {
+                    decoders.push(c);
+                }
                 let c = HwCodecConfig {
-                    ram_decode: Decoder::available_decoders(),
+                    ram_decode: decoders,
                     ..Default::default()
                 };
                 log::info!("iOS hwcodec ram_decode: {:?}", c.ram_decode);

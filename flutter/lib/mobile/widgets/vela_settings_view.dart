@@ -2121,41 +2121,76 @@ class _VelaSettingsViewState extends State<VelaSettingsView> {
                     p, 'API 服务器', _apiServerCtrl, '自建地址簿 API 地址（可选）'),
                 const SizedBox(height: 10),
                 _serverInput(p, 'Key 公钥', _keyCtrl, '自建服务器生成的公钥字符串'),
-                const SizedBox(height: 14),
-                Wrap(
-                  alignment: WrapAlignment.end,
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    _actionBtn(
-                      p: p,
-                      label: '从剪贴板导入',
-                      onTap: _importServerFromClipboard,
-                    ),
-                    _actionBtn(
-                      p: p,
-                      label: '复制配置串',
-                      onTap: _exportServerToClipboard,
-                    ),
-                    ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: p.accentBlue,
-                        foregroundColor: Colors.white,
-                        elevation: 0,
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 18, vertical: 10),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(9),
+                const SizedBox(height: 16),
+                Center(
+                  child: Wrap(
+                    alignment: WrapAlignment.center,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 10,
+                    runSpacing: 10,
+                    children: [
+                      SizedBox(
+                        height: 36,
+                        child: OutlinedButton(
+                          style: OutlinedButton.styleFrom(
+                            backgroundColor: p.subtleChipBg,
+                            foregroundColor: p.accentBlue,
+                            side: BorderSide(color: p.borderHairline, width: 1),
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                          onPressed: _importServerFromClipboard,
+                          child: const Text(
+                            '从剪贴板导入',
+                            style: TextStyle(
+                                fontSize: 13, fontWeight: FontWeight.w500),
+                          ),
                         ),
                       ),
-                      onPressed: _saveServerConfig,
-                      child: const Text(
-                        '保存并应用',
-                        style: TextStyle(
-                            fontSize: 13, fontWeight: FontWeight.w600),
+                      SizedBox(
+                        height: 36,
+                        child: OutlinedButton(
+                          style: OutlinedButton.styleFrom(
+                            backgroundColor: p.subtleChipBg,
+                            foregroundColor: p.accentBlue,
+                            side: BorderSide(color: p.borderHairline, width: 1),
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                          onPressed: _exportServerToClipboard,
+                          child: const Text(
+                            '复制配置串',
+                            style: TextStyle(
+                                fontSize: 13, fontWeight: FontWeight.w500),
+                          ),
+                        ),
                       ),
-                    ),
-                  ],
+                      SizedBox(
+                        height: 36,
+                        child: ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: p.accentBlue,
+                            foregroundColor: Colors.white,
+                            elevation: 0,
+                            padding: const EdgeInsets.symmetric(horizontal: 20),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                          onPressed: _saveServerConfig,
+                          child: const Text(
+                            '保存并应用',
+                            style: TextStyle(
+                                fontSize: 13, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
