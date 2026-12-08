@@ -108,7 +108,7 @@ jobs:
         run: |
           rustup target add aarch64-apple-ios
           CLANG_RT_DIR="$(clang --print-resource-dir)/lib/darwin"
-          RUSTFLAGS="-L native=${CLANG_RT_DIR} -l static=clang_rt.ios" \
+          CARGO_TARGET_AARCH64_APPLE_IOS_RUSTFLAGS="-C link-arg=${CLANG_RT_DIR}/libclang_rt.ios.a" \
             cargo build --locked --features flutter,hwcodec --release --target aarch64-apple-ios --lib
 
       - name: Get Flutter packages
