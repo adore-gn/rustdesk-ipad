@@ -15,6 +15,7 @@ on:
       - "src/flutter.rs"
       - "src/ui_interface.rs"
       - "src/common.rs"
+      - "libs/scrap/src/common/codec.rs"
       - "libs/scrap/src/common/hwcodec.rs"
       - "res/vcpkg/ffmpeg/portfile.cmake"
       - ".github/workflows/build-ipad-ipa.yml"
