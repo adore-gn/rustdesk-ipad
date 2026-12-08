@@ -34,7 +34,7 @@ jobs:
 
   build-ipad-ipa:
     name: Build Unsigned iPad IPA
-    runs-on: macos-14
+    runs-on: macos-15
     needs: [generate-bridge]
     steps:
       - name: Export GitHub Actions cache environment variables
