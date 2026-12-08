@@ -185,12 +185,16 @@ class TextureModel {
     final ffi = parent.target;
     if (ffi == null) return;
     tryCreateTexture(int idx) {
-      if (!_pixelbufferRenderTextures.containsKey(idx)) {
+      final existingPb = _pixelbufferRenderTextures[idx];
+      if (existingPb == null ||
+          existingPb._textureKey == -1 ||
+          existingPb._sessionId != ffi.sessionId) {
         final renderTexture = _PixelbufferTexture();
         _pixelbufferRenderTextures[idx] = renderTexture;
         renderTexture.create(idx, ffi.sessionId, ffi);
       }
-      if (!_gpuRenderTextures.containsKey(idx)) {
+      final existingGpu = _gpuRenderTextures[idx];
+      if (existingGpu == null || existingGpu._sessionId != ffi.sessionId) {
         final renderTexture = _GpuTexture();
         _gpuRenderTextures[idx] = renderTexture;
         renderTexture.create(idx, ffi.sessionId, ffi);
@@ -227,10 +231,17 @@ class TextureModel {
   onRemotePageDispose(bool closeSession) async {
     final ffi = parent.target;
     if (ffi == null) return;
-    for (final texture in _pixelbufferRenderTextures.values) {
+    final pbTextures = _pixelbufferRenderTextures.values.toList();
+    final gpuTextures = _gpuRenderTextures.values.toList();
+    if (closeSession) {
+      _pixelbufferRenderTextures.clear();
+      _gpuRenderTextures.clear();
+      _control.clear();
+    }
+    for (final texture in pbTextures) {
       await texture.destroy(closeSession, ffi);
     }
-    for (final texture in _gpuRenderTextures.values) {
+    for (final texture in gpuTextures) {
       await texture.destroy(closeSession, ffi);
     }
   }
