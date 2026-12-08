@@ -1,7 +1,6 @@
 import 'package:auto_size_text/auto_size_text.dart';
 import 'package:debounce_throttle/debounce_throttle.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:get/get.dart';
@@ -582,16 +581,6 @@ class QualityMonitor extends StatelessWidget {
     );
   }
 
-  String _buildDiagSnapshot(QualityMonitorData data) {
-    final buf = StringBuffer();
-    buf.writeln(
-        'Speed=${data.speed ?? '-'} FPS=${data.fps ?? '-'} Delay=${data.delay ?? '-'}ms Target=${data.targetBitrate ?? '-'}kb Codec=${data.codecFormat ?? '-'} Chroma=${data.chroma ?? '-'}');
-    if (data.diag != null && data.diag!.isNotEmpty) {
-      buf.writeln(data.diag);
-    }
-    return buf.toString().trim();
-  }
-
   @override
   Widget build(BuildContext context) => ChangeNotifierProvider.value(
       value: qualityMonitorModel,
@@ -599,13 +588,11 @@ class QualityMonitor extends StatelessWidget {
           builder: (context, qualityMonitorModel, child) => qualityMonitorModel
                   .show
               ? Container(
-                  constraints: BoxConstraints(
-                      maxWidth: qualityMonitorModel.data.diag != null ? 290 : 200),
+                  constraints: BoxConstraints(maxWidth: 200),
                   padding: const EdgeInsets.all(8),
-                  color: MyTheme.canvasColor.withAlpha(170),
+                  color: MyTheme.canvasColor.withAlpha(150),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
                     children: [
                       _row("Speed", qualityMonitorModel.data.speed ?? '-'),
                       _row("FPS", qualityMonitorModel.data.fps ?? '-'),
@@ -622,51 +609,6 @@ class QualityMonitor extends StatelessWidget {
                       if (qualityMonitorModel.webrtcTransport != null)
                         _row("Transport",
                             qualityMonitorModel.webrtcTransport!),
-                      if (qualityMonitorModel.data.diag != null &&
-                          qualityMonitorModel.data.diag!.isNotEmpty) ...[
-                        const Divider(
-                            height: 10, thickness: 0.6, color: Colors.white24),
-                        Text(
-                          qualityMonitorModel.data.diag!,
-                          style: const TextStyle(
-                            color: Color(0xFF7DD3FC),
-                            fontSize: 10,
-                            height: 1.35,
-                            fontFamily: 'Courier',
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Align(
-                          alignment: Alignment.centerRight,
-                          child: InkWell(
-                            onTap: () {
-                              Clipboard.setData(ClipboardData(
-                                  text: _buildDiagSnapshot(
-                                      qualityMonitorModel.data)));
-                              showToast(translate('Copied'));
-                            },
-                            borderRadius: BorderRadius.circular(4),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 8, vertical: 3),
-                              decoration: BoxDecoration(
-                                color: Colors.white.withAlpha(32),
-                                borderRadius: BorderRadius.circular(4),
-                                border: Border.all(
-                                    color: Colors.white30, width: 0.6),
-                              ),
-                              child: const Text(
-                                'Copy Diag',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
                     ],
                   ),
                 )

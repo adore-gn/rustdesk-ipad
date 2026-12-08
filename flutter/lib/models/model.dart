@@ -3925,7 +3925,6 @@ class QualityMonitorData {
   String? targetBitrate;
   String? codecFormat;
   String? chroma;
-  String? diag;
 }
 
 class QualityMonitorModel with ChangeNotifier {
@@ -3999,9 +3998,6 @@ class QualityMonitorModel with ChangeNotifier {
       }
       if (evt.containsKey('chroma') && (evt['chroma'] as String).isNotEmpty) {
         _data.chroma = evt['chroma'];
-      }
-      if (evt.containsKey('diag') && (evt['diag'] as String).isNotEmpty) {
-        _data.diag = evt['diag'];
       }
       notifyListeners();
     } catch (e) {
