@@ -744,6 +744,16 @@ fn run(vs: VideoService) -> ResultType<()> {
         capture_height,
     );
     let (mut second_instant, mut send_counter) = (Instant::now(), 0);
+    let mut diag_instant = Instant::now();
+    let mut diag_loops: u32 = 0;
+    let mut diag_ok: u32 = 0;
+    let mut diag_wb: u32 = 0;
+    let mut diag_cap_us: u64 = 0;
+    let mut diag_cvt_us: u64 = 0;
+    let mut diag_enc_us: u64 = 0;
+    let mut diag_wait_us: u64 = 0;
+    let mut diag_sleep_us: u64 = 0;
+    let mut diag_tot_us: u64 = 0;
 
     while sp.ok() {
         #[cfg(windows)]
@@ -815,7 +825,10 @@ fn run(vs: VideoService) -> ResultType<()> {
 
         let time = now - start;
         let ms = (time.as_secs() * 1000 + time.subsec_millis() as u64) as i64;
-        let res = match c.frame(spf) {
+        let t_cap = Instant::now();
+        let cap_res = c.frame(spf);
+        diag_cap_us += t_cap.elapsed().as_micros() as u64;
+        let res = match cap_res {
             Ok(frame) => {
                 repeat_encode_counter = 0;
                 if frame.valid() {
@@ -866,8 +879,11 @@ fn run(vs: VideoService) -> ResultType<()> {
                         }
                     }
 
+                    let t_cvt = Instant::now();
                     let frame = frame.to(encoder.yuvfmt(), &mut yuv, &mut mid_data)?;
+                    diag_cvt_us += t_cvt.elapsed().as_micros() as u64;
                     static_refresh.on_frame(&frame);
+                    let t_enc = Instant::now();
                     let result = handle_one_frame(
                         display_idx,
                         &sp,
@@ -881,6 +897,8 @@ fn run(vs: VideoService) -> ResultType<()> {
                         capture_width,
                         capture_height,
                     )?;
+                    diag_enc_us += t_enc.elapsed().as_micros() as u64;
+                    diag_ok += 1;
                     static_refresh.on_frame_encoded(&result);
                     frame_controller.set_send(now, result.send_conn_ids);
                     send_counter += 1;
@@ -888,7 +906,7 @@ fn run(vs: VideoService) -> ResultType<()> {
                 #[cfg(windows)]
                 {
                     #[cfg(feature = "vram")]
-                    if try_gdi == 1 && !c.is_gdi() {
+                    if try_gdi > 0 && !c.is_gdi() {
                         VRamEncoder::set_fallback_gdi(sp.name(), false);
                     }
                     try_gdi = 0;
@@ -900,6 +918,7 @@ fn run(vs: VideoService) -> ResultType<()> {
 
         match res {
             Err(ref e) if e.kind() == WouldBlock => {
+                diag_wb += 1;
                 #[cfg(windows)]
                 if dxgi_recovery_started
                     .map(|started| started.elapsed() >= DXGI_RECOVERY_FRAME_GRACE)
@@ -1019,13 +1038,55 @@ fn run(vs: VideoService) -> ResultType<()> {
                 break;
             }
         }
+        diag_wait_us += wait_begin.elapsed().as_micros() as u64;
         DISPLAY_CONN_IDS.lock().unwrap().remove(&display_idx);
 
         let elapsed = now.elapsed();
         // may need to enable frame(timeout)
         log::trace!("{:?} {:?}", time::Instant::now(), elapsed);
         if elapsed < spf {
+            let t_slp = Instant::now();
             std::thread::sleep(spf - elapsed);
+            diag_sleep_us += t_slp.elapsed().as_micros() as u64;
+        }
+        diag_loops += 1;
+        diag_tot_us += now.elapsed().as_micros() as u64;
+        if diag_instant.elapsed().as_millis() >= 1000 {
+            if diag_ok > 0 || diag_wb > 0 {
+                let qos_fps = VIDEO_QOS.lock().unwrap().fps();
+                let l_div = diag_loops.max(1) as f64 * 1000.0;
+                let ok_div = diag_ok.max(1) as f64 * 1000.0;
+                #[cfg(windows)]
+                let is_gdi = c.is_gdi() as u8;
+                #[cfg(not(windows))]
+                let is_gdi = 0u8;
+                log::info!(
+                    "[VIDEO_DIAG] ok={} wb={} loops={} qos_fps={} spf={}ms gdi={} tex={} | cap={:.1}ms cvt={:.1}ms enc={:.1}ms wait={:.1}ms slp={:.1}ms tot={:.1}ms",
+                    diag_ok,
+                    diag_wb,
+                    diag_loops,
+                    qos_fps,
+                    spf.as_millis(),
+                    is_gdi,
+                    encoder.input_texture() as u8,
+                    diag_cap_us as f64 / l_div,
+                    diag_cvt_us as f64 / ok_div,
+                    diag_enc_us as f64 / ok_div,
+                    diag_wait_us as f64 / l_div,
+                    diag_sleep_us as f64 / l_div,
+                    diag_tot_us as f64 / l_div,
+                );
+            }
+            diag_instant = Instant::now();
+            diag_loops = 0;
+            diag_ok = 0;
+            diag_wb = 0;
+            diag_cap_us = 0;
+            diag_cvt_us = 0;
+            diag_enc_us = 0;
+            diag_wait_us = 0;
+            diag_sleep_us = 0;
+            diag_tot_us = 0;
         }
     }
 
