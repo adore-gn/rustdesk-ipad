@@ -3993,6 +3993,27 @@ pub type MediaSender = mpsc::Sender<MediaData>;
 /// # Arguments
 ///
 /// * `video_callback` - The callback for video frame. Being called when a video frame is ready.
+static VIDEO_HANDLE_US: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static VIDEO_CB_US: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static VIDEO_TOT_US: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static VIDEO_DIAG_FRAMES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static VIDEO_LAST_W: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static VIDEO_LAST_H: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static VIDEO_LAST_ALIGN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+pub fn take_video_thread_diag() -> (u64, u64, u64, u64, usize, usize, usize) {
+    use std::sync::atomic::Ordering;
+    (
+        VIDEO_HANDLE_US.swap(0, Ordering::Relaxed),
+        VIDEO_CB_US.swap(0, Ordering::Relaxed),
+        VIDEO_TOT_US.swap(0, Ordering::Relaxed),
+        VIDEO_DIAG_FRAMES.swap(0, Ordering::Relaxed),
+        VIDEO_LAST_W.load(Ordering::Relaxed),
+        VIDEO_LAST_H.load(Ordering::Relaxed),
+        VIDEO_LAST_ALIGN.load(Ordering::Relaxed),
+    )
+}
+
 pub fn start_video_thread<F, T>(
     session: Session<T>,
     display: usize,
@@ -4059,13 +4080,34 @@ pub fn start_video_thread<F, T>(
                             let mut pixelbuffer = true;
                             let mut tmp_chroma = None;
                             let format_changed = handler.decoder.format() != format;
+                            let t_handle = std::time::Instant::now();
                             match handler.handle_frame(vf, &mut pixelbuffer, &mut tmp_chroma) {
                                 Ok(true) => {
+                                    let handle_us = t_handle.elapsed().as_micros() as u64;
+                                    let t_cb = std::time::Instant::now();
                                     video_callback(
                                         display,
                                         &mut handler.rgb,
                                         handler.texture.texture,
                                         pixelbuffer,
+                                    );
+                                    let cb_us = t_cb.elapsed().as_micros() as u64;
+                                    let tot_us = start.elapsed().as_micros() as u64;
+                                    VIDEO_HANDLE_US
+                                        .fetch_add(handle_us, std::sync::atomic::Ordering::Relaxed);
+                                    VIDEO_CB_US
+                                        .fetch_add(cb_us, std::sync::atomic::Ordering::Relaxed);
+                                    VIDEO_TOT_US
+                                        .fetch_add(tot_us, std::sync::atomic::Ordering::Relaxed);
+                                    VIDEO_DIAG_FRAMES
+                                        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                                    VIDEO_LAST_W
+                                        .store(handler.rgb.w, std::sync::atomic::Ordering::Relaxed);
+                                    VIDEO_LAST_H
+                                        .store(handler.rgb.h, std::sync::atomic::Ordering::Relaxed);
+                                    VIDEO_LAST_ALIGN.store(
+                                        handler.rgb.align(),
+                                        std::sync::atomic::Ordering::Relaxed,
                                     );
 
                                     // chroma

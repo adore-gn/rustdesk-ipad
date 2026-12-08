@@ -99,6 +99,7 @@ pub struct Remote<T: InvokeUiSession> {
     peer_info: ParsedPeerInfo,
     video_threads: HashMap<usize, VideoThread>,
     last_auto_fps: Option<usize>,
+    recv_frame_count: usize,
     chroma: Arc<RwLock<Option<Chroma>>>,
     last_record_state: bool,
     sent_close_reason: bool,
@@ -153,6 +154,7 @@ impl<T: InvokeUiSession> Remote<T> {
             peer_info: Default::default(),
             video_threads: Default::default(),
             last_auto_fps: None,
+            recv_frame_count: 0,
             chroma: Default::default(),
             last_record_state: false,
             sent_close_reason: false,
@@ -403,6 +405,109 @@ impl<T: InvokeUiSession> Remote<T> {
                                 *v.frame_count.write().unwrap() = 0;
                             });
                             self.fps_control(direct, fps.clone(), &mut peer).await;
+                            let recv_fps = (self.recv_frame_count as i32) * 1000 / elapsed as i32;
+                            self.recv_frame_count = 0;
+                            let req_fps = self
+                                .handler
+                                .lc
+                                .read()
+                                .unwrap()
+                                .custom_fps
+                                .lock()
+                                .unwrap()
+                                .unwrap_or(30);
+                            let auto_fps_str = self
+                                .last_auto_fps
+                                .map(|v| v.to_string())
+                                .unwrap_or_else(|| "-".to_string());
+                            let q_len = self
+                                .video_threads
+                                .values()
+                                .map(|v| v.video_queue.read().unwrap().len())
+                                .max()
+                                .unwrap_or(0);
+                            let min_dec_fps = self
+                                .video_threads
+                                .values()
+                                .filter_map(|v| *v.decode_fps.read().unwrap())
+                                .min()
+                                .map(|v| v.to_string())
+                                .unwrap_or_else(|| "-".to_string());
+                            let (handle_us, cb_us, tot_us, df, rw, rh, ralign) =
+                                crate::client::take_video_thread_diag();
+                            let tot_ms = if df > 0 {
+                                format!("{:.1}", (tot_us as f64) / (df as f64) / 1000.0)
+                            } else {
+                                "-".to_string()
+                            };
+                            let hdl_ms = if df > 0 {
+                                format!("{:.1}", (handle_us as f64) / (df as f64) / 1000.0)
+                            } else {
+                                "-".to_string()
+                            };
+                            let cb_ms = if df > 0 {
+                                format!("{:.1}", (cb_us as f64) / (df as f64) / 1000.0)
+                            } else {
+                                "-".to_string()
+                            };
+                            #[cfg(feature = "hwcodec")]
+                            let (hw_diag, dec_ms, cvt_ms, pixfmt) = {
+                                let (dus, dc, cus, cc, pf) = scrap::hwcodec::take_hw_decode_timing();
+                                let dms = if dc > 0 {
+                                    format!("{:.1}", (dus as f64) / (dc as f64) / 1000.0)
+                                } else {
+                                    "-".to_string()
+                                };
+                                let cms = if cc > 0 {
+                                    format!("{:.1}", (cus as f64) / (cc as f64) / 1000.0)
+                                } else {
+                                    "-".to_string()
+                                };
+                                (scrap::hwcodec::hw_decode_diag(), dms, cms, pf)
+                            };
+                            #[cfg(not(feature = "hwcodec"))]
+                            let (hw_diag, dec_ms, cvt_ms, pixfmt) =
+                                ("no_hw".to_string(), "-".to_string(), "-".to_string(), "-");
+                            #[cfg(feature = "flutter")]
+                            let (ren_str, tex_ms) = {
+                                let (dlsym_ok, use_tex, path, tus, tc) =
+                                    crate::flutter::take_render_diag();
+                                let tms = if tc > 0 {
+                                    format!("{:.1}", (tus as f64) / (tc as f64) / 1000.0)
+                                } else {
+                                    "-".to_string()
+                                };
+                                (
+                                    format!(
+                                        "{} dl={} ut={}",
+                                        path, dlsym_ok as u8, use_tex as u8
+                                    ),
+                                    tms,
+                                )
+                            };
+                            #[cfg(not(feature = "flutter"))]
+                            let (ren_str, tex_ms) = ("-".to_string(), "-".to_string());
+                            let diag = format!(
+                                "rx={} df={} req={} auto={} q={} dir={}\ndec={} pf={} {}x{} a={}\ntot={}ms h={} d={} c={} cb={} t={}\nren={}",
+                                recv_fps,
+                                min_dec_fps,
+                                req_fps,
+                                auto_fps_str,
+                                q_len,
+                                direct as u8,
+                                hw_diag,
+                                pixfmt,
+                                rw,
+                                rh,
+                                ralign,
+                                tot_ms,
+                                hdl_ms,
+                                dec_ms,
+                                cvt_ms,
+                                cb_ms,
+                                tex_ms,
+                                ren_str
+                            );
                             let chroma = self.chroma.read().unwrap().clone();
                             let chroma = match chroma {
                                 Some(Chroma::I444) => "4:4:4",
@@ -420,6 +525,7 @@ impl<T: InvokeUiSession> Remote<T> {
                                 fps,
                                 chroma,
                                 codec_format,
+                                diag: Some(diag),
                                 ..Default::default()
                             });
                         }
@@ -1697,6 +1803,7 @@ impl<T: InvokeUiSession> Remote<T> {
         if let Ok(msg_in) = Message::parse_from_bytes(&data) {
             match msg_in.union {
                 Some(message::Union::VideoFrame(vf)) => {
+                    self.recv_frame_count += 1;
                     if !self.first_frame {
                         self.first_frame = true;
                         self.handler.close_success();

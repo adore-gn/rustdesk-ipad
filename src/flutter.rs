@@ -312,6 +312,31 @@ struct DisplaySessionInfo {
 }
 
 // Video Texture Renderer in Flutter
+static RENDER_DLSYM_OK: AtomicBool = AtomicBool::new(false);
+static RENDER_USE_TEX: AtomicBool = AtomicBool::new(false);
+static RENDER_LAST_PATH: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+static RENDER_TEX_US: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static RENDER_TEX_CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub fn take_render_diag() -> (bool, bool, &'static str, u64, u64) {
+    let path = match RENDER_LAST_PATH.load(Ordering::Relaxed) {
+        1 => "tex",
+        2 => "soft",
+        3 => "no_sess",
+        4 => "ptr0",
+        5 => "wh_err",
+        6 => "no_fn",
+        _ => "-",
+    };
+    (
+        RENDER_DLSYM_OK.load(Ordering::Relaxed),
+        RENDER_USE_TEX.load(Ordering::Relaxed),
+        path,
+        RENDER_TEX_US.swap(0, Ordering::Relaxed),
+        RENDER_TEX_CALLS.swap(0, Ordering::Relaxed),
+    )
+}
+
 #[derive(Clone)]
 struct VideoRenderer {
     is_support_multi_ui_session: bool,
@@ -383,6 +408,9 @@ impl Default for VideoRenderer {
                 None
             }
         };
+
+        #[cfg(not(target_os = "android"))]
+        RENDER_DLSYM_OK.store(on_rgba_func.is_some(), Ordering::Relaxed);
 
         Self {
             map_display_sessions: Default::default(),
@@ -508,9 +536,11 @@ impl VideoRenderer {
             write_lock.get_mut(&display)
         };
         let Some(info) = opt_info else {
+            RENDER_LAST_PATH.store(3, Ordering::Relaxed);
             return false;
         };
         if info.texture_rgba_ptr == usize::default() {
+            RENDER_LAST_PATH.store(4, Ordering::Relaxed);
             return false;
         }
 
@@ -525,10 +555,12 @@ impl VideoRenderer {
             // Peer info's handling is async and may be late than video frame's handling
             // Allow peer info not set, but not allow wrong width/height for correct local cursor position
             if info.size != (0, 0) {
+                RENDER_LAST_PATH.store(5, Ordering::Relaxed);
                 return false;
             }
         }
         if let Some(func) = &self.on_rgba_func {
+            let t0 = std::time::Instant::now();
             unsafe {
                 func(
                     info.texture_rgba_ptr as _,
@@ -539,6 +571,11 @@ impl VideoRenderer {
                     rgba.align() as _,
                 )
             };
+            RENDER_TEX_US.fetch_add(t0.elapsed().as_micros() as u64, Ordering::Relaxed);
+            RENDER_TEX_CALLS.fetch_add(1, Ordering::Relaxed);
+            RENDER_LAST_PATH.store(1, Ordering::Relaxed);
+        } else {
+            RENDER_LAST_PATH.store(6, Ordering::Relaxed);
         }
         if info.notify_render_type != Some(RenderType::PixelBuffer) {
             info.notify_render_type = Some(RenderType::PixelBuffer);
@@ -757,6 +794,7 @@ impl InvokeUiSession for FlutterHandler {
                     &status.codec_format.map_or(NULL, |it| it.to_string()),
                 ),
                 ("chroma", &status.chroma.map_or(NULL, |it| it.to_string())),
+                ("diag", &status.diag.map_or(NULL, |it| it)),
             ],
             &[],
         );
@@ -893,8 +931,10 @@ impl InvokeUiSession for FlutterHandler {
     #[cfg(not(target_os = "android"))]
     fn on_rgba(&self, display: usize, rgba: &mut scrap::ImageRgb) {
         let use_texture_render = self.use_texture_render.load(Ordering::Relaxed);
+        RENDER_USE_TEX.store(use_texture_render, Ordering::Relaxed);
         self.on_rgba_flutter_texture_render(use_texture_render, display, rgba);
         if !use_texture_render {
+            RENDER_LAST_PATH.store(2, Ordering::Relaxed);
             self.on_rgba_soft_render(display, rgba);
         }
     }

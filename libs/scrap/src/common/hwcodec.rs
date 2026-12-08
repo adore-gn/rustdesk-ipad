@@ -17,7 +17,7 @@ use hwcodec::{
         Quality::{self, *},
         RateControl::{self, *},
     },
-    ffmpeg::AVPixelFormat,
+    ffmpeg::{AVHWDeviceType, AVPixelFormat},
     ffmpeg_ram::{
         decode::{DecodeContext, DecodeFrame, Decoder},
         encode::{EncodeContext, EncodeFrame, Encoder},
@@ -307,6 +307,43 @@ impl HwRamEncoder {
     }
 }
 
+static HW_DECODE_DIAG: std::sync::OnceLock<std::sync::Mutex<String>> =
+    std::sync::OnceLock::new();
+static HW_DEC_US: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static HW_DEC_CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static HW_CVT_US: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static HW_CVT_CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static HW_LAST_PIXFMT: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+fn set_hw_decode_diag(s: String) {
+    let lock = HW_DECODE_DIAG.get_or_init(|| std::sync::Mutex::new(String::from("-")));
+    if let Ok(mut guard) = lock.lock() {
+        *guard = s;
+    }
+}
+
+pub fn hw_decode_diag() -> String {
+    let lock = HW_DECODE_DIAG.get_or_init(|| std::sync::Mutex::new(String::from("-")));
+    lock.lock()
+        .map(|g| g.clone())
+        .unwrap_or_else(|_| String::from("-"))
+}
+
+pub fn take_hw_decode_timing() -> (u64, u64, u64, u64, &'static str) {
+    use std::sync::atomic::Ordering;
+    let dec_us = HW_DEC_US.swap(0, Ordering::Relaxed);
+    let dec_calls = HW_DEC_CALLS.swap(0, Ordering::Relaxed);
+    let cvt_us = HW_CVT_US.swap(0, Ordering::Relaxed);
+    let cvt_calls = HW_CVT_CALLS.swap(0, Ordering::Relaxed);
+    let pixfmt = match HW_LAST_PIXFMT.load(Ordering::Relaxed) {
+        1 => "NV12",
+        2 => "I420",
+        3 => "OTH",
+        _ => "-",
+    };
+    (dec_us, dec_calls, cvt_us, cvt_calls, pixfmt)
+}
+
 pub struct HwRamDecoder {
     decoder: Decoder,
     pub info: CodecInfo,
@@ -349,10 +386,21 @@ impl HwRamDecoder {
     }
 
     pub fn new(format: CodecFormat) -> ResultType<Self> {
+        let hw_opt = enable_hwcodec_option();
+        let ram_cfg_len = HwCodecConfig::get().ram_decode.len();
         let info = HwRamDecoder::try_get(format);
         log::info!("try create {info:?} ram decoder");
         let Some(info) = info else {
+            set_hw_decode_diag(format!(
+                "NONE(opt={},cfg={})",
+                hw_opt as u8, ram_cfg_len
+            ));
             bail!("unsupported format: {:?}", format);
+        };
+        let dev_tag = match info.hwdevice {
+            AVHWDeviceType::AV_HWDEVICE_TYPE_VIDEOTOOLBOX => "VT",
+            AVHWDeviceType::AV_HWDEVICE_TYPE_NONE => "SW",
+            _ => "HW",
         };
         let ctx = DecodeContext {
             name: info.name.clone(),
@@ -360,15 +408,32 @@ impl HwRamDecoder {
             thread_count: codec_thread_num(16) as _,
         };
         match Decoder::new(ctx) {
-            Ok(decoder) => Ok(HwRamDecoder { decoder, info }),
+            Ok(decoder) => {
+                set_hw_decode_diag(format!(
+                    "{}:{}(o={},c={})",
+                    info.name, dev_tag, hw_opt as u8, ram_cfg_len
+                ));
+                Ok(HwRamDecoder { decoder, info })
+            }
             Err(_) => {
+                set_hw_decode_diag(format!(
+                    "ERR:{}:{}(o={},c={})",
+                    info.name, dev_tag, hw_opt as u8, ram_cfg_len
+                ));
                 HwCodecConfig::clear(false, false);
                 Err(anyhow!(format!("Failed to create decoder")))
             }
         }
     }
     pub fn decode<'a>(&'a mut self, data: &[u8]) -> ResultType<Vec<HwRamDecoderImage<'a>>> {
-        match self.decoder.decode(data) {
+        let t0 = std::time::Instant::now();
+        let res = self.decoder.decode(data);
+        HW_DEC_US.fetch_add(
+            t0.elapsed().as_micros() as u64,
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        HW_DEC_CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        match res {
             Ok(v) => Ok(v.iter().map(|f| HwRamDecoderImage { frame: f }).collect()),
             Err(e) => Err(anyhow!(e)),
         }
@@ -382,6 +447,24 @@ pub struct HwRamDecoderImage<'a> {
 impl HwRamDecoderImage<'_> {
     // rgb [in/out] fmt and stride must be set in ImageRgb
     pub fn to_fmt(&self, rgb: &mut ImageRgb, i420: &mut Vec<u8>) -> ResultType<()> {
+        let t0 = std::time::Instant::now();
+        let frame = self.frame;
+        let pf_code = match frame.pixfmt {
+            AVPixelFormat::AV_PIX_FMT_NV12 => 1,
+            AVPixelFormat::AV_PIX_FMT_YUV420P => 2,
+            _ => 3,
+        };
+        HW_LAST_PIXFMT.store(pf_code, std::sync::atomic::Ordering::Relaxed);
+        let res = self.to_fmt_inner(rgb, i420);
+        HW_CVT_US.fetch_add(
+            t0.elapsed().as_micros() as u64,
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        HW_CVT_CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        res
+    }
+
+    fn to_fmt_inner(&self, rgb: &mut ImageRgb, i420: &mut Vec<u8>) -> ResultType<()> {
         let frame = self.frame;
         let width = frame.width;
         let height = frame.height;
