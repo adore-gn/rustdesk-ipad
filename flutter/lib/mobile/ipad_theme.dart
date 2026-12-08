@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../common.dart';
 import '../models/model.dart';
+import '../models/platform_model.dart';
 
 /// Legacy dark-only constants kept for backward compatibility.
 class IpadMacColors {
@@ -139,23 +140,26 @@ class VelaPalette {
 class VelaLogoMark extends StatelessWidget {
   final double size;
   final bool withBadge;
+  final Color? sailColor;
 
   const VelaLogoMark({
     Key? key,
     this.size = 38,
     this.withBadge = true,
+    this.sailColor,
   }) : super(key: key);
 
   @override
   Widget build(BuildContext context) {
     final sail = CustomPaint(
       size: Size.square(withBadge ? size * 0.56 : size),
-      painter: _VelaSailPainter(color: Colors.white),
+      painter: _VelaSailPainter(color: sailColor ?? Colors.white),
     );
     if (!withBadge) {
       return CustomPaint(
         size: Size.square(size),
-        painter: _VelaSailPainter(color: VelaPalette.of(context).textPrimary),
+        painter: _VelaSailPainter(
+            color: sailColor ?? VelaPalette.of(context).textPrimary),
       );
     }
     return Container(
@@ -321,4 +325,432 @@ class FrostedGlassContainer extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Persistent custom color & glass opacity for the iPad floating orb.
+class VelaOrbStyle {
+  static const String _kColorKey = 'vela_orb_color';
+  static const String _kOpacityKey = 'vela_orb_opacity';
+  static const Color defaultColor = Color(0xFF38BDF8); // Light Sky Glass Blue
+  static const double defaultOpacity = 0.78;
+
+  static const List<Color> presets = [
+    Color(0xFF38BDF8), // 冰川浅蓝（默认）
+    Color(0xFF7DD3FC), // 雾霭天蓝
+    Color(0xFF2DD4BF), // 薄荷青
+    Color(0xFF60A5FA), // 晴空蓝
+    Color(0xFFA78BFA), // 薰衣草紫
+    Color(0xFFF472B6), // 樱花粉
+    Color(0xFF34D399), // 翡翠绿
+    Color(0xFFFB923C), // 琥珀橙
+  ];
+
+  static final ValueNotifier<Color> colorNotifier =
+      ValueNotifier<Color>(defaultColor);
+  static final ValueNotifier<double> opacityNotifier =
+      ValueNotifier<double>(defaultOpacity);
+  static bool _loaded = false;
+
+  static void ensureLoaded() {
+    if (_loaded) return;
+    _loaded = true;
+    try {
+      final hex = bind.mainGetLocalOption(key: _kColorKey).trim();
+      if (hex.isNotEmpty) {
+        final parsed = int.tryParse(hex, radix: 16);
+        if (parsed != null) {
+          colorNotifier.value = Color(0xFF000000 | (parsed & 0x00FFFFFF));
+        }
+      }
+      final opStr = bind.mainGetLocalOption(key: _kOpacityKey).trim();
+      if (opStr.isNotEmpty) {
+        final op = double.tryParse(opStr);
+        if (op != null && op >= 0.30 && op <= 1.0) {
+          opacityNotifier.value = op;
+        }
+      }
+    } catch (_) {}
+  }
+
+  static Future<void> save(Color color, double opacity) async {
+    final safeOp = opacity.clamp(0.30, 1.0);
+    colorNotifier.value = Color(0xFF000000 | (color.value & 0x00FFFFFF));
+    opacityNotifier.value = safeOp;
+    try {
+      final hex = (color.value & 0x00FFFFFF)
+          .toRadixString(16)
+          .padLeft(6, '0')
+          .toUpperCase();
+      await bind.mainSetLocalOption(key: _kColorKey, value: hex);
+      await bind.mainSetLocalOption(
+          key: _kOpacityKey, value: safeOp.toStringAsFixed(2));
+    } catch (_) {}
+  }
+
+  static Future<void> reset() => save(defaultColor, defaultOpacity);
+}
+
+/// 100% mathematically circular frosted-glass floating orb widget.
+class VelaGlassOrb extends StatelessWidget {
+  final double size;
+  final Color color;
+  final double opacity;
+  final Widget child;
+
+  const VelaGlassOrb({
+    Key? key,
+    this.size = 46,
+    required this.color,
+    this.opacity = VelaOrbStyle.defaultOpacity,
+    required this.child,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    final safeOp = opacity.clamp(0.30, 1.0);
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        boxShadow: [
+          BoxShadow(
+            color: color.withOpacity(0.36 * safeOp),
+            blurRadius: 16,
+            offset: const Offset(0, 5),
+          ),
+          const BoxShadow(
+            color: Color(0x28000000),
+            blurRadius: 10,
+            offset: Offset(0, 3),
+          ),
+        ],
+      ),
+      child: ClipOval(
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+          child: Container(
+            width: size,
+            height: size,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  Color.lerp(color, Colors.white, 0.28)!.withOpacity(safeOp),
+                  color.withOpacity(safeOp),
+                ],
+              ),
+              border: Border.all(
+                color: Colors.white.withOpacity(0.48),
+                width: 1.0,
+              ),
+            ),
+            alignment: Alignment.center,
+            child: child,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Interactive glass orb color & opacity picker dialog.
+Future<void> showVelaOrbColorPickerDialog(BuildContext context) async {
+  VelaOrbStyle.ensureLoaded();
+  final p = VelaPalette.of(context);
+  HSLColor hsl = HSLColor.fromColor(VelaOrbStyle.colorNotifier.value);
+  double opacity = VelaOrbStyle.opacityNotifier.value;
+
+  await showDialog<void>(
+    context: context,
+    barrierColor: Colors.black45,
+    builder: (ctx) {
+      return StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          final currentColor = hsl.toColor();
+          Widget sliderRow(
+            String label,
+            String valueText,
+            double value,
+            double min,
+            double max,
+            Color activeColor,
+            ValueChanged<double> onChanged,
+          ) {
+            return Row(
+              children: [
+                SizedBox(
+                  width: 64,
+                  child: Text(
+                    label,
+                    style: TextStyle(
+                      color: p.textSecondary,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: SliderTheme(
+                    data: SliderTheme.of(ctx).copyWith(
+                      trackHeight: 4,
+                      thumbShape:
+                          const RoundSliderThumbShape(enabledThumbRadius: 7),
+                      overlayShape:
+                          const RoundSliderOverlayShape(overlayRadius: 14),
+                    ),
+                    child: Slider(
+                      value: value.clamp(min, max),
+                      min: min,
+                      max: max,
+                      activeColor: activeColor,
+                      inactiveColor: p.borderMedium,
+                      onChanged: onChanged,
+                    ),
+                  ),
+                ),
+                SizedBox(
+                  width: 42,
+                  child: Text(
+                    valueText,
+                    textAlign: TextAlign.right,
+                    style: TextStyle(
+                      color: p.textMuted,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+              ],
+            );
+          }
+
+          return Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Material(
+                color: Colors.transparent,
+                child: Container(
+                  width: 400,
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                    color: p.cardBg,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: p.borderMedium, width: 1),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0x55000000),
+                        blurRadius: 28,
+                        offset: Offset(0, 12),
+                      ),
+                    ],
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(Icons.palette_outlined,
+                              color: currentColor, size: 18),
+                          const SizedBox(width: 8),
+                          Text(
+                            '悬浮球调色板',
+                            style: TextStyle(
+                              color: p.textPrimary,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const Spacer(),
+                          TextButton(
+                            onPressed: () {
+                              setSheetState(() {
+                                hsl = HSLColor.fromColor(
+                                    VelaOrbStyle.defaultColor);
+                                opacity = VelaOrbStyle.defaultOpacity;
+                              });
+                              VelaOrbStyle.reset();
+                            },
+                            child: Text(
+                              '恢复默认',
+                              style: TextStyle(
+                                color: p.textSecondary,
+                                fontSize: 12,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      // Live dark/light split preview
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(14),
+                        child: SizedBox(
+                          height: 92,
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Container(
+                                  color: const Color(0xFF181A20),
+                                  alignment: Alignment.center,
+                                  child: VelaGlassOrb(
+                                    size: 48,
+                                    color: currentColor,
+                                    opacity: opacity,
+                                    child: const VelaLogoMark(
+                                      size: 22,
+                                      withBadge: false,
+                                      sailColor: Colors.white,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              Expanded(
+                                child: Container(
+                                  color: const Color(0xFFF2F4F8),
+                                  alignment: Alignment.center,
+                                  child: VelaGlassOrb(
+                                    size: 48,
+                                    color: currentColor,
+                                    opacity: opacity,
+                                    child: const VelaLogoMark(
+                                      size: 22,
+                                      withBadge: false,
+                                      sailColor: Colors.white,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      // Preset swatches
+                      Wrap(
+                        alignment: WrapAlignment.center,
+                        spacing: 10,
+                        runSpacing: 10,
+                        children: VelaOrbStyle.presets.map((preset) {
+                          final selected =
+                              (preset.value & 0x00FFFFFF) ==
+                                  (currentColor.value & 0x00FFFFFF);
+                          return GestureDetector(
+                            onTap: () {
+                              setSheetState(() {
+                                hsl = HSLColor.fromColor(preset);
+                              });
+                              VelaOrbStyle.save(preset, opacity);
+                            },
+                            child: Container(
+                              width: 30,
+                              height: 30,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: preset,
+                                border: Border.all(
+                                  color: selected
+                                      ? Colors.white
+                                      : Colors.white.withOpacity(0.25),
+                                  width: selected ? 2.5 : 1,
+                                ),
+                                boxShadow: selected
+                                    ? [
+                                        BoxShadow(
+                                          color: preset.withOpacity(0.55),
+                                          blurRadius: 8,
+                                        )
+                                      ]
+                                    : null,
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                      const SizedBox(height: 12),
+                      sliderRow(
+                        '色相',
+                        '${hsl.hue.round()}°',
+                        hsl.hue,
+                        0,
+                        360,
+                        currentColor,
+                        (v) {
+                          setSheetState(() => hsl = hsl.withHue(v));
+                          VelaOrbStyle.save(hsl.toColor(), opacity);
+                        },
+                      ),
+                      sliderRow(
+                        '饱和度',
+                        '${(hsl.saturation * 100).round()}%',
+                        hsl.saturation,
+                        0.0,
+                        1.0,
+                        currentColor,
+                        (v) {
+                          setSheetState(() => hsl = hsl.withSaturation(v));
+                          VelaOrbStyle.save(hsl.toColor(), opacity);
+                        },
+                      ),
+                      sliderRow(
+                        '明度',
+                        '${(hsl.lightness * 100).round()}%',
+                        hsl.lightness,
+                        0.25,
+                        0.85,
+                        currentColor,
+                        (v) {
+                          setSheetState(() => hsl = hsl.withLightness(v));
+                          VelaOrbStyle.save(hsl.toColor(), opacity);
+                        },
+                      ),
+                      sliderRow(
+                        '玻璃通透',
+                        '${(opacity * 100).round()}%',
+                        opacity,
+                        0.35,
+                        1.0,
+                        currentColor,
+                        (v) {
+                          setSheetState(() => opacity = v);
+                          VelaOrbStyle.save(hsl.toColor(), opacity);
+                        },
+                      ),
+                      const SizedBox(height: 12),
+                      SizedBox(
+                        height: 38,
+                        child: ElevatedButton(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: currentColor,
+                            foregroundColor: Colors.white,
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                          onPressed: () {
+                            VelaOrbStyle.save(hsl.toColor(), opacity);
+                            Navigator.of(ctx).pop();
+                          },
+                          child: const Text(
+                            '完成并应用',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      );
+    },
+  );
 }

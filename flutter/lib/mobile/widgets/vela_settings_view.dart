@@ -548,6 +548,85 @@ class _VelaSettingsViewState extends State<VelaSettingsView> {
           ),
           Divider(height: 1, color: p.borderHairline),
           _buildLanguageRow(p),
+          if (isIOS) ...[
+            Divider(height: 1, color: p.borderHairline),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '远控悬浮球配色与玻璃质感',
+                          style: TextStyle(
+                            color: p.textPrimary,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          '自定义 iPad 远控悬浮球的颜色与毛玻璃通透度',
+                          style: TextStyle(color: p.textMuted, fontSize: 12),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  ValueListenableBuilder<Color>(
+                    valueListenable: VelaOrbStyle.colorNotifier,
+                    builder: (ctx, orbColor, _) {
+                      VelaOrbStyle.ensureLoaded();
+                      return ValueListenableBuilder<double>(
+                        valueListenable: VelaOrbStyle.opacityNotifier,
+                        builder: (ctx, orbOp, _) {
+                          return InkWell(
+                            borderRadius: BorderRadius.circular(10),
+                            onTap: () => showVelaOrbColorPickerDialog(context),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 12, vertical: 6),
+                              decoration: BoxDecoration(
+                                color: p.subtleChipBg,
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(color: p.borderHairline),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  VelaGlassOrb(
+                                    size: 20,
+                                    color: orbColor,
+                                    opacity: orbOp,
+                                    child: const VelaLogoMark(
+                                      size: 10,
+                                      withBadge: false,
+                                      sailColor: Colors.white,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    '调色板',
+                                    style: TextStyle(
+                                      color: p.accentBlue,
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      );
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ],
           if (isWindows) ...[
             Divider(height: 1, color: p.borderHairline),
             _buildSwitchRow(

@@ -946,37 +946,29 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
               }
             });
           },
-          child: FrostedGlassContainer(
-            color: p.orbGlass,
-            blurSigma: 20,
-            borderRadius: BorderRadius.circular(orbSize / 2),
-            border: Border.all(color: p.borderMedium, width: 1.2),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x55000000),
-                blurRadius: 16,
-                offset: Offset(0, 5),
-              )
-            ],
-            child: Container(
-              width: orbSize,
-              height: orbSize,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: RadialGradient(
-                  center: const Alignment(-0.35, -0.35),
-                  colors: [
-                    p.accentBlue.withOpacity(0.28),
-                    Colors.transparent,
-                  ],
-                ),
-              ),
-              alignment: Alignment.center,
-              child: keyboardIsVisible
-                  ? Icon(Icons.keyboard_hide_rounded,
-                      size: 20, color: p.textPrimary)
-                  : const VelaLogoMark(size: 20, withBadge: false),
-            ),
+          child: ValueListenableBuilder<Color>(
+            valueListenable: VelaOrbStyle.colorNotifier,
+            builder: (ctx, orbColor, _) {
+              VelaOrbStyle.ensureLoaded();
+              return ValueListenableBuilder<double>(
+                valueListenable: VelaOrbStyle.opacityNotifier,
+                builder: (ctx, orbOpacity, _) {
+                  return VelaGlassOrb(
+                    size: orbSize,
+                    color: orbColor,
+                    opacity: orbOpacity,
+                    child: keyboardIsVisible
+                        ? const Icon(Icons.keyboard_hide_rounded,
+                            size: 20, color: Colors.white)
+                        : const VelaLogoMark(
+                            size: 22,
+                            withBadge: false,
+                            sailColor: Colors.white,
+                          ),
+                  );
+                },
+              );
+            },
           ),
         ),
       );
@@ -1602,6 +1594,26 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                           ),
                         ),
                         const Spacer(),
+                        InkWell(
+                          borderRadius: BorderRadius.circular(8),
+                          onTap: () {
+                            Navigator.of(ctx).pop();
+                            showVelaOrbColorPickerDialog(context);
+                          },
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 4),
+                            child: Text(
+                              '悬浮球调色',
+                              style: TextStyle(
+                                color: p.accentBlue,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
                         InkWell(
                           borderRadius: BorderRadius.circular(8),
                           onTap: () {
