@@ -417,6 +417,98 @@ class InputModel {
   var alt = false;
   var command = false;
 
+  // iPadOS hardware keyboards emit a single KeyDownEvent on long-press without
+  // OS-level KeyRepeatEvent; Windows SendInput does not auto-repeat held keys.
+  Timer? _iosKeyRepeatDelayTimer;
+  Timer? _iosKeyRepeatPeriodicTimer;
+  PhysicalKeyboardKey? _iosRepeatingPhysicalKey;
+  static const Duration _iosKeyRepeatInitialDelay = Duration(milliseconds: 400);
+  static const Duration _iosKeyRepeatInterval = Duration(milliseconds: 45);
+  static const Set<PhysicalKeyboardKey> _nonRepeatableIosKeys = {
+    PhysicalKeyboardKey.controlLeft,
+    PhysicalKeyboardKey.controlRight,
+    PhysicalKeyboardKey.shiftLeft,
+    PhysicalKeyboardKey.shiftRight,
+    PhysicalKeyboardKey.altLeft,
+    PhysicalKeyboardKey.altRight,
+    PhysicalKeyboardKey.metaLeft,
+    PhysicalKeyboardKey.metaRight,
+    PhysicalKeyboardKey.capsLock,
+    PhysicalKeyboardKey.numLock,
+    PhysicalKeyboardKey.scrollLock,
+    PhysicalKeyboardKey.fn,
+    PhysicalKeyboardKey.escape,
+    PhysicalKeyboardKey.printScreen,
+    PhysicalKeyboardKey.pause,
+    PhysicalKeyboardKey.insert,
+    PhysicalKeyboardKey.f1,
+    PhysicalKeyboardKey.f2,
+    PhysicalKeyboardKey.f3,
+    PhysicalKeyboardKey.f4,
+    PhysicalKeyboardKey.f5,
+    PhysicalKeyboardKey.f6,
+    PhysicalKeyboardKey.f7,
+    PhysicalKeyboardKey.f8,
+    PhysicalKeyboardKey.f9,
+    PhysicalKeyboardKey.f10,
+    PhysicalKeyboardKey.f11,
+    PhysicalKeyboardKey.f12,
+  };
+
+  void cancelIosKeyRepeat() {
+    _iosKeyRepeatDelayTimer?.cancel();
+    _iosKeyRepeatDelayTimer = null;
+    _iosKeyRepeatPeriodicTimer?.cancel();
+    _iosKeyRepeatPeriodicTimer = null;
+    _iosRepeatingPhysicalKey = null;
+  }
+
+  bool _shouldRepeatIosKey(KeyDownEvent e) {
+    if (!isIOS || !keyboardPerm || isViewOnly || isViewCamera) return false;
+    if (ctrl || alt || command) return false;
+    return !_nonRepeatableIosKeys.contains(e.physicalKey);
+  }
+
+  void _scheduleIosKeyRepeat(
+    KeyDownEvent e, {
+    required bool mapMode,
+    required bool iosCapsLock,
+  }) {
+    cancelIosKeyRepeat();
+    final physicalKey = e.physicalKey;
+    final character = e.character ?? '';
+    final usbHid = physicalKey.usbHidUsage & 0xFFFF;
+    _iosRepeatingPhysicalKey = physicalKey;
+
+    void fireRepeat() {
+      final ffi = parent.target;
+      if (ffi == null ||
+          ffi.closed ||
+          !keyboardPerm ||
+          isViewOnly ||
+          isViewCamera ||
+          _iosRepeatingPhysicalKey != physicalKey ||
+          !HardwareKeyboard.instance.physicalKeysPressed
+              .contains(physicalKey)) {
+        cancelIosKeyRepeat();
+        return;
+      }
+      if (mapMode) {
+        newKeyboardMode(character, usbHid, true, iosCapsLock);
+      } else {
+        sendKey(e, press: true);
+      }
+    }
+
+    _iosKeyRepeatDelayTimer = Timer(_iosKeyRepeatInitialDelay, () {
+      if (_iosRepeatingPhysicalKey != physicalKey) return;
+      fireRepeat();
+      if (_iosRepeatingPhysicalKey != physicalKey) return;
+      _iosKeyRepeatPeriodicTimer =
+          Timer.periodic(_iosKeyRepeatInterval, (_) => fireRepeat());
+    });
+  }
+
   final ToReleaseRawKeys toReleaseRawKeys = ToReleaseRawKeys();
   final ToReleaseKeys toReleaseKeys = ToReleaseKeys();
   late final _localFlutterShortcuts = LocalFlutterShortcutDispatcher(
@@ -939,6 +1031,20 @@ class InputModel {
       _releaseTrackedShiftKeyEventIfNeeded();
     }
 
+    if (isIOS) {
+      if (e is KeyRepeatEvent) {
+        // Native repeat arrived; stop synthetic repeat to avoid double events.
+        cancelIosKeyRepeat();
+      } else if (e is KeyUpEvent) {
+        if (_iosRepeatingPhysicalKey == e.physicalKey ||
+            _nonRepeatableIosKeys.contains(e.physicalKey)) {
+          cancelIosKeyRepeat();
+        }
+      } else if (e is KeyDownEvent) {
+        cancelIosKeyRepeat();
+      }
+    }
+
     final isDesktopAndMapMode =
         isDesktop || (isWebDesktop && keyboardMode == kKeyMapMode);
     if (isMobileAndMapMode || isDesktopAndMapMode) {
@@ -957,12 +1063,18 @@ class InputModel {
           // Show repeat event be converted to "release+press" events?
           e is KeyDownEvent || e is KeyRepeatEvent,
           iosCapsLock);
+      if (isIOS && e is KeyDownEvent && _shouldRepeatIosKey(e)) {
+        _scheduleIosKeyRepeat(e, mapMode: true, iosCapsLock: iosCapsLock);
+      }
     } else {
       if (!isWeb && _tryDispatchFlutterShortcut(e)) return KeyEventResult.handled;
       _restoreFlutterShortcutModifiers(e, mapMode: false);
       _trackFlutterShortcutKey(e.physicalKey, e.logicalKey,
           down: e is KeyDownEvent, up: e is KeyUpEvent);
       legacyKeyboardMode(e);
+      if (isIOS && e is KeyDownEvent && _shouldRepeatIosKey(e)) {
+        _scheduleIosKeyRepeat(e, mapMode: false, iosCapsLock: iosCapsLock);
+      }
     }
 
     return KeyEventResult.handled;
@@ -1424,6 +1536,7 @@ class InputModel {
 
   /// Reset key modifiers to false, including [shift], [ctrl], [alt] and [command].
   void resetModifiers() {
+    cancelIosKeyRepeat();
     shift = ctrl = alt = command = false;
     if (parent.target?.closed == true) _localFlutterShortcuts.clear();
   }

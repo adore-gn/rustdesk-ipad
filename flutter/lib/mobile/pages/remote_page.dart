@@ -365,6 +365,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     // pop; the `sessionClose` in `gFFI.close()` becomes a no-op once removed.
     unawaited(bind.sessionClose(sessionId: sessionId));
     if (isIOS) {
+      inputModel.cancelIosKeyRepeat();
       unawaited(gFFI.textureModel.onRemotePageDispose(true));
     }
     // https://github.com/flutter/flutter/issues/64935
@@ -398,6 +399,8 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       trySyncClipboard();
+    } else if (isIOS) {
+      inputModel.cancelIosKeyRepeat();
     }
   }
 
