@@ -424,7 +424,7 @@ class InputModel {
   PhysicalKeyboardKey? _iosRepeatingPhysicalKey;
   static const Duration _iosKeyRepeatInitialDelay = Duration(milliseconds: 400);
   static const Duration _iosKeyRepeatInterval = Duration(milliseconds: 45);
-  static const Set<PhysicalKeyboardKey> _nonRepeatableIosKeys = {
+  static final Set<PhysicalKeyboardKey> _nonRepeatableIosKeys = {
     PhysicalKeyboardKey.controlLeft,
     PhysicalKeyboardKey.controlRight,
     PhysicalKeyboardKey.shiftLeft,
